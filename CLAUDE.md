@@ -1,7 +1,8 @@
 # CLAUDE.md
 
-Chat bot sold to companies: an AI agent (Claude/Gemini) with each company's skill marketplace.
-Design in `docs/superpowers/specs/2026-12-05-ia-bot-design.md`.
+chat-agent, sold to companies: an AI agent (Claude/Gemini) in the company's chat, with that company's
+skill marketplace.
+Design in `docs/superpowers/specs/2026-12-05-chat-agent-design.md`.
 
 - No customer reference anywhere in the repo (code, docs, commits, tests, examples): no company
   name, domain, cloud project, cluster, internal system or bot name of a customer. Customers exist

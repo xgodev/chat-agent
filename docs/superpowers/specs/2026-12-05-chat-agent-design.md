@@ -1,12 +1,12 @@
-# ia-bot — design
+# chat-agent — design
 
 Status: draft, awaiting João's approval (2026-12-05).
 
 ## Intent
 
-ia-bot is a chat bot that answers people inside a company using an AI agent (Claude or Gemini)
-loaded with that company's skill marketplace. The bot is the product; what makes it a given
-company's bot is only its marketplace and its configuration. It will be sold to companies.
+chat-agent is an AI agent (Claude or Gemini) that answers people inside a company, in the
+company's chat, loaded with that company's skill marketplace. The agent is the product; what makes
+it a given company's agent is only its marketplace and its configuration. It will be sold to companies.
 
 It starts from an existing bot João wrote and runs in production on Google Chat, which already
 proves the engine: per-question agent run, all skills of a marketplace, history per thread,
@@ -49,7 +49,7 @@ Customer names never appear in this repo (see `CLAUDE.md`).
 ## Approaches considered
 
 1. Rewrite from scratch, using the original bot only as reference. Clean, but slow until parity.
-2. **Move the original bot's code (João's) into ia-bot and strip everything customer-specific.
+2. **Move the original bot's code (João's) into chat-agent and strip everything customer-specific.
    (Picked by João.)** Fastest path to parity; the first customer becomes a tenant of the same code.
 
 ## Shape
@@ -63,7 +63,7 @@ engines/         claude (Agent SDK), gemini (Gemini CLI)
 marketplace/     fetch any git repo by commit, refresh, plugin dependencies
 storage/         secrets (per user and type), history blobs, output files
                  GCP first (Secret Manager, GCS); interface so other clouds/self-host fit
-tenants/         config per company (outside the repo): marketplace repo, bot name,
+tenants/         config per company (outside the repo): marketplace repo, agent name,
                  instructions file, engine/model defaults, channel credentials,
                  required user credentials, extra plugin marketplaces, issue tracker
 ```
@@ -113,8 +113,8 @@ The core knows no credential type. Each company declares its own in its marketpl
 - **Python**, because the Agent SDK only exists in Python/TypeScript.
 - **Claude credentials**: the original bot runs on each person's claude.ai login (accepted risk:
   the Anthropic terms ask approval for third-party products using claude.ai login). For a product
-  sold to companies, ia-bot also supports a company API key, and SaaS defaults to it.
-- Repo: `github.com/jpfaria/ia-bot`, private. Design docs and code in English; text the user
+  sold to companies, chat-agent also supports a company API key, and SaaS defaults to it.
+- Repo: `github.com/jpfaria/chat-agent`, private. Design docs and code in English; text the user
   reads in the chat stays in the tenant's language.
 
 ## Left to the builder

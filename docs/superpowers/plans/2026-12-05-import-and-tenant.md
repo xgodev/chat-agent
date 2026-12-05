@@ -2,10 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Bring the original bot's code into ia-bot, turn every customer-specific piece into
+**Goal:** Bring the original bot's code into chat-agent, turn every customer-specific piece into
 tenant configuration read from the company's marketplace, and switch the first customer to it.
 
-**Architecture:** The code is copied as is (package `iabot`), then customer constants move to a
+**Architecture:** The code is copied as is (package `chat_agent`), then customer constants move to a
 `tenant.json` and a `credentials.json` inside the tenant's marketplace. Customer-specific
 credential logic (paste checks, cookie parsing, token refresh) becomes commands shipped by the
 marketplace and run as the `agent` user. Nothing is committed until the tree has no customer
@@ -14,15 +14,15 @@ name; from then on, normal commit + push per task.
 **Tech Stack:** Python 3.12, uv, pytest (100% coverage, as today), Claude Agent SDK, Gemini CLI,
 Google Chat API, GCP Secret Manager + GCS.
 
-**Spec:** `docs/superpowers/specs/2026-12-05-ia-bot-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-05-chat-agent-design.md`
 
 ## Global Constraints
 
 - No customer reference in the repo (code, tests, docs, commit messages): check every diff with
   `git diff --cached | grep -inwf .customer-names` → no output (the file is local and untracked).
-- Package `iabot`, scripts `iabot` and `iabot-agent`, env prefix `IABOT_` (was `CLAUDE_BOT_`).
+- Package `chat_agent`, scripts `chat_agent` and `chat-agent-session`, env prefix `CHAT_AGENT_` (was `CLAUDE_BOT_`).
 - Code and docs in English; text the user reads stays as it is today (the tenant's language).
-- Coverage stays at 100% (`--cov=iabot --cov-fail-under=100`).
+- Coverage stays at 100% (`--cov=chat_agent --cov-fail-under=100`).
 - Tasks 1–4 run in the working tree with **no commit** (the copied code still names the
   customer); Task 5 is the first commit. Each task ends with the whole suite green.
 
@@ -45,28 +45,28 @@ Google Chat API, GCP Secret Manager + GCS.
 ### Task 1: Copy and rename
 
 **Files:**
-- Create (copied from the original repo's tracked files): `src/iabot/**`, `tests/**`,
+- Create (copied from the original repo's tracked files): `src/chat_agent/**`, `tests/**`,
   `pyproject.toml`, `uv.lock`, `Dockerfile`, `docker/**`, `.dockerignore`.
 - Not copied: `docs/`, `CLAUDE.md`, CI files, catalog files, `commands.json`, logo assets.
 
-- [ ] **Step 1:** `git archive HEAD src tests pyproject.toml uv.lock Dockerfile docker .dockerignore | tar -x -C <ia-bot>` from the original repo (no history comes along).
-- [ ] **Step 2:** Rename the package folder to `src/iabot`, every `import`/`from` of the old
-  package, `[project]` name, scripts (`iabot = "iabot.main:run"`,
-  `iabot-agent = "iabot.agent_session:main"`), `--cov=iabot`, hatch `packages`, and every
-  `CLAUDE_BOT_` → `IABOT_` (code, tests, Dockerfile, `docker/*`). Static image renamed to
-  `src/iabot/static/bot.png`.
+- [ ] **Step 1:** `git archive HEAD src tests pyproject.toml uv.lock Dockerfile docker .dockerignore | tar -x -C <chat-agent>` from the original repo (no history comes along).
+- [ ] **Step 2:** Rename the package folder to `src/chat_agent`, every `import`/`from` of the old
+  package, `[project]` name, scripts (`chat-agent = "chat_agent.main:run"`,
+  `chat-agent-session = "chat_agent.agent_session:main"`), `--cov=chat_agent`, hatch `packages`, and every
+  `CLAUDE_BOT_` → `CHAT_AGENT_` (code, tests, Dockerfile, `docker/*`). Static image renamed to
+  `src/chat_agent/static/bot.png`.
 - [ ] **Step 3:** Run `uv sync && uv run pytest -q` → all pass, coverage 100%.
 
 ### Task 2: Tenant config replaces `commands.json` and the hard-coded constants
 
 **Files:**
-- Create: `src/iabot/domain/tenant.py`, `tests/test_tenant.py`
-- Modify: `src/iabot/domain/command.py` (catalog built from the tenant), `src/iabot/config.py`
-  (drop `commands_file`; `PluginSource.project` has no default), `src/iabot/main.py`,
-  `src/iabot/adapters/agent_sdk.py`, `src/iabot/adapters/gemini_cli.py`,
-  `src/iabot/agent_session.py`, `src/iabot/adapters/gitlab_issues.py`,
-  `src/iabot/adapters/docs_index.py`, `src/iabot/adapters/chat_tools.py`,
-  `src/iabot/domain/webhook_service.py`, `src/iabot/adapters/gemini_failure.py`
+- Create: `src/chat_agent/domain/tenant.py`, `tests/test_tenant.py`
+- Modify: `src/chat_agent/domain/command.py` (catalog built from the tenant), `src/chat_agent/config.py`
+  (drop `commands_file`; `PluginSource.project` has no default), `src/chat_agent/main.py`,
+  `src/chat_agent/adapters/agent_sdk.py`, `src/chat_agent/adapters/gemini_cli.py`,
+  `src/chat_agent/agent_session.py`, `src/chat_agent/adapters/gitlab_issues.py`,
+  `src/chat_agent/adapters/docs_index.py`, `src/chat_agent/adapters/chat_tools.py`,
+  `src/chat_agent/domain/webhook_service.py`, `src/chat_agent/adapters/gemini_failure.py`
 
 **Interfaces:**
 - Produces:
@@ -87,13 +87,13 @@ Google Chat API, GCP Secret Manager + GCS.
       model_unavailable: str         # message when a Gemini model is not in the plan
 
   class TenantError(Exception): ...
-  def load_tenant(marketplace_root: Path) -> Tenant  # reads <root>/.iabot/tenant.json
+  def load_tenant(marketplace_root: Path) -> Tenant  # reads <root>/.chat-agent/tenant.json
   ```
 - Consumes: `Command` from `domain/command.py` (unchanged fields).
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_tenant.py`:
   `test_loads_all_fields` (fixture JSON with every field → equal `Tenant`),
-  `test_missing_tenant_file` (`TenantError`, message contains `.iabot/tenant.json`),
+  `test_missing_tenant_file` (`TenantError`, message contains `.chat-agent/tenant.json`),
   `test_optional_fields_default` (no `issues_project`/`docs_path`/`gemini_project` → `None`),
   `test_unknown_field_rejected` (`TenantError` naming the field).
 - [ ] **Step 2:** `uv run pytest tests/test_tenant.py -q` → FAIL (module missing).
@@ -103,7 +103,7 @@ Google Chat API, GCP Secret Manager + GCS.
   gemini_cli), Gemini project (agent_session, credential), issues project (gitlab_issues,
   config), docs folder (docs_index), dependency/whole marketplaces (main), recipient hint
   (chat_tools, webhook_service), model-unavailable text (gemini_failure). Fallback instructions
-  file `src/iabot/agent_claude.md` rewritten with no customer content (what the bot is, where it
+  file `src/chat_agent/agent_claude.md` rewritten with no customer content (what the bot is, where it
   runs, how it answers).
 - [ ] **Step 5:** Update the existing tests that asserted the old constants to read them from a
   test tenant fixture in `tests/conftest.py`; run the full suite → pass, 100%.
@@ -111,16 +111,16 @@ Google Chat API, GCP Secret Manager + GCS.
 ### Task 3: Credentials declared by the tenant
 
 **Files:**
-- Create: `src/iabot/domain/credential_catalog.py`, `src/iabot/adapters/credential_handler.py`,
-  `src/iabot/adapters/oauth.py` (from `grafana_oauth.py`), `tests/test_credential_catalog.py`,
+- Create: `src/chat_agent/domain/credential_catalog.py`, `src/chat_agent/adapters/credential_handler.py`,
+  `src/chat_agent/adapters/oauth.py` (from `grafana_oauth.py`), `tests/test_credential_catalog.py`,
   `tests/test_credential_handler.py`, `tests/test_oauth.py`
-- Modify: `src/iabot/domain/credential.py` (keeps only the built-ins `claude` and `gemini`),
-  `src/iabot/main.py`
-- Delete: `src/iabot/adapters/senior_token.py`, `src/iabot/adapters/grafana_oauth.py` and their
+- Modify: `src/chat_agent/domain/credential.py` (keeps only the built-ins `claude` and `gemini`),
+  `src/chat_agent/main.py`
+- Delete: `src/chat_agent/adapters/senior_token.py`, `src/chat_agent/adapters/grafana_oauth.py` and their
   tests (behavior moves to handlers / generic OAuth)
 
 **Interfaces:**
-- `<root>/.iabot/credentials.json` entries:
+- `<root>/.chat-agent/credentials.json` entries:
   ```json
   {"name": "erp", "env": "ERP_TOKEN", "title": "...", "steps": ["..."], "sample": "eyJ",
    "use": "...", "email_env": "", "required": false,
@@ -162,17 +162,17 @@ Google Chat API, GCP Secret Manager + GCS.
 ### Task 4: Marketplace from any git host
 
 **Files:**
-- Create: `src/iabot/adapters/git_marketplace.py`, `tests/test_git_marketplace.py`
-- Modify: `src/iabot/config.py` (`PluginSource`: `url`, `ref`, `token`), `src/iabot/main.py`
-- Delete: `src/iabot/adapters/gitlab_plugins.py` + test
+- Create: `src/chat_agent/adapters/git_marketplace.py`, `tests/test_git_marketplace.py`
+- Modify: `src/chat_agent/config.py` (`PluginSource`: `url`, `ref`, `token`), `src/chat_agent/main.py`
+- Delete: `src/chat_agent/adapters/gitlab_plugins.py` + test
 
 **Interfaces:**
 - Produces: `class GitMarketplace` with the same methods `main.py` uses from the GitLab
   downloader today (`current_commit() -> str`, `download(commit: str, into: Path) -> None`),
   using `git ls-remote <url> <ref>` and `git clone --depth 1 --branch <ref>`; the token goes in
   an `http.extraHeader`, never in the URL or logs.
-- Env: `IABOT_MARKETPLACE_URL` (required unless `IABOT_MARKETPLACE_ROOT`), `IABOT_MARKETPLACE_REF`
-  (default `main`), `IABOT_PLUGIN_TOKEN`.
+- Env: `CHAT_AGENT_MARKETPLACE_URL` (required unless `CHAT_AGENT_MARKETPLACE_ROOT`), `CHAT_AGENT_MARKETPLACE_REF`
+  (default `main`), `CHAT_AGENT_PLUGIN_TOKEN`.
 
 - [ ] **Step 1: Write the failing tests** against a local bare repo in `tmp_path`:
   `test_current_commit`, `test_download_commit`, `test_token_not_in_logs`,
@@ -183,7 +183,7 @@ Google Chat API, GCP Secret Manager + GCS.
 ### Task 5: Clean tree, first commit
 
 **Files:** `README.md` (what it is, env vars, `tenant.json`/`credentials.json` reference),
-`tests/fixtures/marketplace/.iabot/{tenant.json,credentials.json}` (fictional company "Acme").
+`tests/fixtures/marketplace/.chat-agent/{tenant.json,credentials.json}` (fictional company "Acme").
 
 - [ ] **Step 1:** `git ls-files -co --exclude-standard | xargs grep -inwf .customer-names` → no
   output; fix every hit (docstrings, comments, test data, log text).
@@ -192,10 +192,10 @@ Google Chat API, GCP Secret Manager + GCS.
 
 ### Task 6: Tenant-scoped storage
 
-**Files:** Modify `src/iabot/adapters/secret_manager.py`, `gcs_conversations.py`,
+**Files:** Modify `src/chat_agent/adapters/secret_manager.py`, `gcs_conversations.py`,
 `gcs_images.py`, `gcs_outbox.py`; tests alongside.
 
-- Secret id becomes `iabot-<tenant>-user-<type>-<sha256(email)[:32]>`; GCS objects get a
+- Secret id becomes `chat-agent-<tenant>-user-<type>-<sha256(email)[:32]>`; GCS objects get a
   `<tenant>/` prefix. Self-hosted single tenant uses the same layout.
 - [ ] Tests first (`test_secret_id_has_tenant`, `test_history_key_has_tenant`, one per adapter),
   then implement, full suite, commit + push.
@@ -204,26 +204,26 @@ Google Chat API, GCP Secret Manager + GCS.
 
 ### Task 7: First customer's tenant files (in the customer's marketplace, not here)
 
-- [ ] Write `.iabot/tenant.json`, `.iabot/credentials.json` and `handlers/` in the first
+- [ ] Write `.chat-agent/tenant.json`, `.chat-agent/credentials.json` and `handlers/` in the first
   customer's marketplace, moving there every value removed in Tasks 2–3 (sites, projects, guides,
   cookie parsing and refresh of the HR system, OAuth endpoints of the observability system).
 - [ ] Port the removed tests of the HR handler into the marketplace's handler tests.
-- [ ] Run ia-bot locally with `IABOT_MARKETPLACE_ROOT` pointing at that checkout and
-  `IABOT_LOCAL=1`; ask one question per credential kind → same answers as the original bot.
+- [ ] Run chat-agent locally with `CHAT_AGENT_MARKETPLACE_ROOT` pointing at that checkout and
+  `CHAT_AGENT_LOCAL=1`; ask one question per credential kind → same answers as the original bot.
 
 ### Task 8: Switch the first customer
 
-- [ ] Image: GitHub Actions in ia-bot builds and pushes on tag `v*` to a private registry the
+- [ ] Image: GitHub Actions in chat-agent builds and pushes on tag `v*` to a private registry the
   customer's cluster can pull from (pick when doing this task; default: GHCR + pull secret).
 - [ ] One-off script (kept out of the repo) copies secrets/history to the Task 6 names.
-- [ ] Customer manifest: new image, `CLAUDE_BOT_*` → `IABOT_*`, `IABOT_MARKETPLACE_URL`.
+- [ ] Customer manifest: new image, `CLAUDE_BOT_*` → `CHAT_AGENT_*`, `CHAT_AGENT_MARKETPLACE_URL`.
 - [ ] Beta tag, wait for the pod, test in the chat: a question, `/token` of each kind, history,
   image answer, webhook, learning queue.
 - [ ] Only after it works in the pod: archive the original repo (ask João first).
 
 ## Next plan (not in this one)
 
-Spec items left for the second plan, after the first customer runs on ia-bot: channel
+Spec items left for the second plan, after the first customer runs on chat-agent: channel
 interface (Google Chat behind it), company-scoped credentials (`scope: "company"`,
 `by: "profile"`), company API key for the Claude engine (SaaS default), and the SaaS
 deployment with more than one tenant.
