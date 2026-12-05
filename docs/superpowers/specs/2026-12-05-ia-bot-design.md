@@ -71,6 +71,28 @@ tenants/         config per company (outside the repo): marketplace repo, bot na
 A channel adapter has to provide: receive event, post message, edit message, post in
 thread, download attachment, send image/file (or link), and a stable user id.
 
+## Credentials (tokens) per company
+
+The core knows no credential type. Each company declares its own in its marketplace
+(`credentials.json`); a new company needs no code change.
+
+```json
+[
+  {"name": "erp", "scope": "user", "env": "ERP_TOKEN", "guide": "guides/erp.md"},
+  {"name": "db",  "scope": "company", "env": "DB_URL", "by": "profile"}
+]
+```
+
+- `scope: "user"`: `/token erp` shows the company's guide (written by the company, in its
+  language, covering Windows/Mac/Linux steps), receives the value and stores it in the vault
+  keyed by tenant + user + type.
+- `scope: "company"`: set once by the operator, never typed in the chat. `by: "profile"` picks the
+  value from the user's profile (e.g. one database role per sector), so access control stays
+  below the AI.
+- At question time the core puts each declared `env` into that question's process only. Skills
+  read the variable; a skill whose credential is missing tells the user which `/token` to run.
+- A credential can be marked required: without it the bot answers only with the `/token` guide.
+
 ## Generalizations needed when moving the code
 
 - Single hard-coded command entry → one tenant config per company.
