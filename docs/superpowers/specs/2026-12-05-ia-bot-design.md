@@ -1,0 +1,103 @@
+# ia-bot — design
+
+Status: draft, awaiting João's approval (2026-12-05).
+
+## Intent
+
+ia-bot is a chat bot that answers people inside a company using an AI agent (Claude or Gemini)
+loaded with that company's skill marketplace. The bot is the product; what makes it a given
+company's bot is only its marketplace and its configuration. It will be sold to companies.
+
+It starts from an existing bot João wrote and runs in production on Google Chat, which already
+proves the engine: per-question agent run, all skills of a marketplace, history per thread,
+per-user credentials, learning queue, webhook, rich output (images, files).
+
+## First customers
+
+1. The company where the original bot runs today: Google Chat, must keep everything the bot does
+   today (parity before switching).
+2. A second company: Claude only, its own skills plugin, a relational database where access by
+   sector is enforced by the database (one database role per sector, never filtered by the AI).
+   Channel to be chosen among Web, Telegram and WhatsApp.
+
+Customer names never appear in this repo (see `CLAUDE.md`).
+
+## Goals
+
+- One codebase, two ways to run:
+  - **SaaS**: we host, many companies on the same deployment, billed monthly.
+  - **Self-hosted**: the company runs it in its own cloud (e.g. Kubernetes).
+  Same image; only configuration changes.
+- **Channels are pluggable.** Google Chat first. The core must not know which channel a
+  message came from, so Telegram, WhatsApp, Teams and Slack are new adapters, not core changes.
+- **AI engine is pluggable**: Claude (Agent SDK) and Gemini (Gemini CLI).
+- **Marketplace per company**: any git repo with `.claude-plugin/marketplace.json`, kept up to
+  date without rebuilding the image.
+
+## Non-goals (v1)
+
+- Channels other than Google Chat (only the adapter interface, proven by Google Chat).
+- A web admin panel. Tenants are configured by file/env.
+- Billing inside the product.
+
+## Anti-goals
+
+- Any customer-specific name, URL, cloud project, cluster, internal system or rule in the repo.
+- In SaaS, one company ever seeing another company's data, history, tokens or skills.
+- Access control done by the AI (it must sit below it: database role, API scope).
+
+## Approaches considered
+
+1. Rewrite from scratch, using the original bot only as reference. Clean, but slow until parity.
+2. **Move the original bot's code (João's) into ia-bot and strip everything customer-specific.
+   (Picked by João.)** Fastest path to parity; the first customer becomes a tenant of the same code.
+
+## Shape
+
+```
+channels/        google_chat (v1), telegram, whatsapp, teams, slack (later)
+  -> normalized event: tenant, user id, conversation id, text, attachments
+core/            queue + concurrency, "..." placeholder then edit, history per conversation,
+                 commands (/token, /ia, /model, /novo, /sync), learning, webhook
+engines/         claude (Agent SDK), gemini (Gemini CLI)
+marketplace/     fetch any git repo by commit, refresh, plugin dependencies
+storage/         secrets (per user and type), history blobs, output files
+                 GCP first (Secret Manager, GCS); interface so other clouds/self-host fit
+tenants/         config per company (outside the repo): marketplace repo, bot name,
+                 instructions file, engine/model defaults, channel credentials,
+                 required user credentials, extra plugin marketplaces, issue tracker
+```
+
+A channel adapter has to provide: receive event, post message, edit message, post in
+thread, download attachment, send image/file (or link), and a stable user id.
+
+## Generalizations needed when moving the code
+
+- Single hard-coded command entry → one tenant config per company.
+- Marketplace download tied to one git host's API → any git host (GitLab, GitHub, plain git).
+- Fixed path for the agent instructions file → path set in the tenant config.
+- Env names, bot name, cloud project and cluster references → generic names / tenant config.
+- Learning queue opening issues on one tracker → issue tracker adapter (GitLab, GitHub).
+- Docs search index fixed on one plugin → index over the tenant's marketplace docs.
+- Fixed dependency marketplaces → tenant config.
+- Image with one customer's toolchain → base image + per-tenant extras.
+- Google Chat code isolated behind the channel interface.
+- SaaS: every storage key, folder and process scoped by tenant.
+
+## Calls made by Claude (João to check)
+
+- **Code is copied without git history**: the history carries the first customer's issue
+  numbers, cluster names and internal links.
+- **Python**, because the Agent SDK only exists in Python/TypeScript.
+- **Claude credentials**: the original bot runs on each person's claude.ai login (accepted risk:
+  the Anthropic terms ask approval for third-party products using claude.ai login). For a product
+  sold to companies, ia-bot also supports a company API key, and SaaS defaults to it.
+- Repo: `github.com/jpfaria/ia-bot`, private. Design docs and code in English; text the user
+  reads in the chat stays in the tenant's language.
+
+## Left to the builder
+
+- Module boundaries and naming inside each folder.
+- How tenants are isolated in SaaS (process per tenant vs shared process with scoped storage),
+  as long as the anti-goal holds.
+- Order of extraction, as long as the first customer keeps working at every step.
