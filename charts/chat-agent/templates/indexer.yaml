@@ -1,0 +1,86 @@
+{{- if .Values.indexer.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "chat-agent.indexer" . }}
+  labels:
+    {{- include "chat-agent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: indexer
+spec:
+  replicas: 1
+  # One pod at a time on the volume.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "chat-agent.selector" (dict "root" . "component" "indexer") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "chat-agent.selector" (dict "root" . "component" "indexer") | nindent 8 }}
+      annotations:
+        checksum/tenant: {{ .Values.tenant | toJson | sha256sum }}
+        {{- with .Values.indexer.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "chat-agent.serviceAccount" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: indexer
+          image: {{ include "chat-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: {{ .Values.indexer.port }}}
+          env:
+            - {name: PORT, value: {{ .Values.indexer.port | quote }}}
+            - {name: CHAT_AGENT_MODE, value: indexer}
+            - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
+            {{- with include "chat-agent.marketplaceEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- with include "chat-agent.extraEnv" (dict "root" . "env" .Values.indexer.env "secretEnv" .Values.indexer.secretEnv) | trim }}{{ . | nindent 12 }}{{ end }}
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}}
+          {{- with .Values.indexer.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - {name: tenant, mountPath: /etc/chat-agent}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: tenant
+          configMap: {name: {{ include "chat-agent.tenantConfigMap" . }}}
+        - name: data
+          persistentVolumeClaim: {claimName: {{ include "chat-agent.indexer" . }}}
+      {{- with .Values.indexer.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.indexer.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.indexer.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "chat-agent.indexer" . }}
+  labels: {{- include "chat-agent.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.indexer.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.indexer.persistence.size }}}}
+---
+# Internal only: the searches carry no credential.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "chat-agent.indexer" . }}
+  labels: {{- include "chat-agent.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "chat-agent.selector" (dict "root" . "component" "indexer") | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.indexer.port }}, targetPort: http}
+{{- end }}

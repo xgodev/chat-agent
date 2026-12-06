@@ -1,0 +1,9 @@
+{{- if not .Values.tenant.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "chat-agent.tenantConfigMap" . }}
+  labels: {{- include "chat-agent.labels" . | nindent 4 }}
+data:
+  tenant.json: {{ .Values.tenant.config | toJson | quote }}
+{{- end }}
