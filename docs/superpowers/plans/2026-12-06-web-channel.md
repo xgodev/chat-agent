@@ -30,7 +30,7 @@ once the core is on `main`. Layout is boost's builder layout that #8 uses (wirin
 `internal/pkg/domain/service/web/<agent>`, the conversation store in `internal/pkg/domain/repository/web` +
 `internal/pkg/datastore/web/{memory,gcs}`, the web replier and downloader as new implementations of
 `internal/pkg/domain/service/message/replier` and `attachment/downloader` (picked by their `IMPLEMENTATION` key).
-The core entry is `entity.Request` into `internal/pkg/domain/service/message/receiver`.
+The core entry is `message.Receiver.Receive(ctx, entity.ChatRequest) entity.Reply` (`receiver/receiver.go`); the reply carries the immediate text and an `entity.Followup` run in the background (`entity/chat.go`).
 
 **Spec:** `docs/superpowers/specs/2026-12-06-web-channel-design.md`
 
