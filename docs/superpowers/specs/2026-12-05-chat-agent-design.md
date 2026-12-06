@@ -103,15 +103,20 @@ The company's docs are markdown files in its own marketplace, in the folder name
 config (`docs_path`). The agent searches them with the `search_docs` tool, which finds the file
 that answers a question even when its words differ from the doc's.
 
+- The index is built and served by its own process, the **indexer** (its own pod in
+  Kubernetes), never by the chat instances. **Why:** (2026-12-06) João: a company can run many
+  chat instances; each one indexing on its own repeats the work and the model in every pod.
+- The indexer is the same image started in indexer mode. It keeps the marketplace up to date,
+  embeds the docs and answers `search_docs` over HTTP (MCP). The chat instances only get the
+  indexer's URL in their config and hand the tool to the agent; they hold no model and no vectors.
 - One vector per section (title to the next title), made by an open embedding model
-  (voyage-4-nano, ONNX int8) running on the bot's CPU: no cloud API, the docs never leave the
-  deployment.
-- The model folder is set by the operator (`CHAT_AGENT_DOCS_MODEL_DIR`); the vectors are kept
-  there by the hash of each section, so a restart or a new marketplace commit only embeds what
-  is new.
+  (voyage-4-nano, ONNX int8) running on the indexer's CPU: no cloud API, the docs never leave
+  the deployment.
+- The model and the vectors sit on the indexer's volume, the vectors by the hash of each
+  section, so a restart or a new marketplace commit only embeds what is new.
 - A new marketplace commit is indexed on its own (checked every 60 s); until the first index is
   ready, the agent is told to grep the docs folder.
-- No `docs_path` or no model folder: no `search_docs`. Nothing in the core knows a company's docs.
+- No `docs_path` or no indexer URL: no `search_docs`. Nothing in the core knows a company's docs.
 - In SaaS, the index is per tenant, like every other storage.
 
 ## Generalizations needed when moving the code
