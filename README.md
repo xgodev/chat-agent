@@ -21,7 +21,7 @@ Checks: `uv run ruff check && uv run ruff format --check && uv run mypy src test
 A git repository with Claude Code plugins (`.claude-plugin/marketplace.json`). The bot clones it
 with `git clone --depth 1` and pulls new commits every few minutes, on any git host (GitHub,
 GitLab, Bitbucket, self-hosted). A private repository takes a read token, sent as an HTTP
-header and never written into the URL or the logs.
+header through git's environment and never written into the URL, a command line or the logs.
 
 ## Environment
 

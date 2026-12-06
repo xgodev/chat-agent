@@ -25,8 +25,8 @@ class GitMarketplace:
 
     A refresh clones the new commit into its own folder and only then swaps the pointer,
     so a question that already resolved `root()` keeps reading an untouched folder. Folders
-    older than the previous version are deleted. The token travels in an HTTP header,
-    never in the URL, the folder or an error message.
+    older than the previous version are deleted. The token travels in an HTTP header set
+    through git's environment, never in the URL, a command line, the folder or an error.
     """
 
     def __init__(
@@ -61,17 +61,16 @@ class GitMarketplace:
             return commit
 
     def _git(self, action: str, *args: str) -> str:
-        config = (
-            []
-            if self._token is None
-            else ["-c", f"http.extraHeader={auth_header(self._token)}"]
-        )
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        if self._token is not None:
+            # In the environment, not in `-c`: other users read command lines, not this.
+            env |= {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.extraHeader",
+                "GIT_CONFIG_VALUE_0": auth_header(self._token),
+            }
         result = subprocess.run(
-            ["git", *config, action, *args],
-            capture_output=True,
-            text=True,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-            check=False,
+            ["git", action, *args], capture_output=True, text=True, env=env, check=False
         )
         if result.returncode != 0:
             raise PluginError(f"git {action} failed: {result.stderr.strip()}")

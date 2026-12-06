@@ -2,6 +2,7 @@ import json
 import logging
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -186,3 +187,21 @@ async def test_head_moving_to_a_kept_commit_during_the_clone_reuses_it(
     assert await marketplace.refresh() == first
     assert skill(marketplace.root()) == "v1"
     assert not (tmp_path / "marketplace" / ".clone.tmp").exists()
+
+
+async def test_the_token_never_goes_on_a_command_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = Remote(tmp_path)
+    remote.push("v1")
+    argv: list[list[str]] = []
+    real = subprocess.run
+
+    def spy(args: list[str], **kwargs: Any) -> Any:
+        argv.append(args)
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    await store(tmp_path, remote, token="secret-token").refresh()
+    assert argv
+    assert not any(auth_header("secret-token") in " ".join(args) for args in argv)
