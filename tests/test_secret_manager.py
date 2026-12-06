@@ -10,7 +10,7 @@ from chat_agent.domain.ports import CredentialError
 from tests.conftest import USER
 
 API = "https://secretmanager.googleapis.com/v1/projects/p"
-SECRET = "claude-bot-user-claude-" + hashlib.sha256(USER.encode()).hexdigest()[:32]
+SECRET = "chat-agent-acme-user-claude-" + hashlib.sha256(USER.encode()).hexdigest()[:32]
 
 
 @dataclass
@@ -42,7 +42,7 @@ def b64(text: str) -> str:
 
 async def test_get_reads_latest_version_of_the_user_secret() -> None:
     session = FakeSession([FakeResponse(200, {"payload": {"data": b64("sk-ana")}})])
-    token = await SecretManagerCredentials(session, "p", 5.0).get(
+    token = await SecretManagerCredentials(session, "p", "acme", 5.0).get(
         USER.upper(), "claude"
     )
     assert token == "sk-ana"
@@ -53,19 +53,24 @@ async def test_get_reads_latest_version_of_the_user_secret() -> None:
 
 async def test_get_returns_none_when_user_has_no_secret() -> None:
     session = FakeSession([FakeResponse(404)])
-    assert await SecretManagerCredentials(session, "p", 5.0).get(USER, "claude") is None
+    assert (
+        await SecretManagerCredentials(session, "p", "acme", 5.0).get(USER, "claude")
+        is None
+    )
 
 
 async def test_get_raises_on_other_http_errors() -> None:
     session = FakeSession([FakeResponse(403)])
     with pytest.raises(CredentialError, match="HTTP 403"):
-        await SecretManagerCredentials(session, "p", 5.0).get(USER, "claude")
+        await SecretManagerCredentials(session, "p", "acme", 5.0).get(USER, "claude")
 
 
 @pytest.mark.parametrize("created", [200, 409])
 async def test_save_creates_secret_if_needed_and_adds_version(created: int) -> None:
     session = FakeSession([FakeResponse(created), FakeResponse(200)])
-    await SecretManagerCredentials(session, "p", 5.0).save(USER, "claude", "sk-new")
+    await SecretManagerCredentials(session, "p", "acme", 5.0).save(
+        USER, "claude", "sk-new"
+    )
     assert session.calls == [
         (
             "POST",
@@ -74,7 +79,7 @@ async def test_save_creates_secret_if_needed_and_adds_version(created: int) -> N
                 "params": {"secretId": SECRET},
                 "json": {
                     "replication": {"automatic": {}},
-                    "labels": {"app": "claude-bot"},
+                    "labels": {"app": "chat-agent", "tenant": "acme"},
                 },
                 "timeout": 5.0,
             },
@@ -94,4 +99,6 @@ async def test_save_creates_secret_if_needed_and_adds_version(created: int) -> N
 async def test_save_raises_on_http_errors(responses: list[FakeResponse]) -> None:
     session = FakeSession(responses)
     with pytest.raises(CredentialError, match="HTTP"):
-        await SecretManagerCredentials(session, "p", 5.0).save(USER, "claude", "sk-new")
+        await SecretManagerCredentials(session, "p", "acme", 5.0).save(
+            USER, "claude", "sk-new"
+        )

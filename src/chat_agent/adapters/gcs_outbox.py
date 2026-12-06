@@ -18,11 +18,14 @@ PREFIX = "outbox"
 
 
 class GcsOutbox:
-    """Object `outbox/<space>.json` in `bucket` (XML API) holds the texts, oldest first."""
+    """Object `<tenant>/outbox/<space>.json` in `bucket` (XML API) holds the texts, oldest
+    first."""
 
-    def __init__(self, session: HttpSession, bucket: str, timeout: float) -> None:
+    def __init__(
+        self, session: HttpSession, bucket: str, tenant: str, timeout: float
+    ) -> None:
         self._session = session
-        self._base = f"{API}/{bucket}/{PREFIX}"
+        self._base = f"{API}/{bucket}/{tenant}/{PREFIX}"
         self._timeout = timeout
 
     async def add(self, space: str, text: str) -> None:

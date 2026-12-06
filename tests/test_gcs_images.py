@@ -12,7 +12,7 @@ from tests.conftest import USER
 
 SIGNER = "chat-agent@acme-prd.iam.gserviceaccount.com"
 HASH = hashlib.sha256(USER.encode()).hexdigest()
-OBJECT = f"/chat-agent-history/{HASH}/images/abc.png"
+OBJECT = f"/chat-agent-history/acme/{HASH}/images/abc.png"
 NOW = datetime(2026, 11, 29, 13, 5, 9, tzinfo=UTC)
 
 
@@ -43,6 +43,7 @@ def images(session: FakeSession) -> GcsImages:
     return GcsImages(
         session,
         "chat-agent-history",
+        "acme",
         SIGNER,
         5.0,
         now=lambda: NOW,
@@ -108,18 +109,18 @@ async def test_a_refused_signature_raises() -> None:
 
 async def test_each_image_gets_a_new_name_and_the_link_todays_date() -> None:
     session = FakeSession([FakeResponse(200), SIGNED, FakeResponse(200), SIGNED])
-    store = GcsImages(session, "chat-agent-history", SIGNER, 5.0)
+    store = GcsImages(session, "chat-agent-history", "acme", SIGNER, 5.0)
     first = await store.publish(USER, b"png")
     second = await store.publish(USER, b"png")
     assert session.calls[0][1] != session.calls[2][1]
     assert f"X-Goog-Date={datetime.now(UTC):%Y%m%d}" in first
-    assert second.startswith("https://storage.googleapis.com/chat-agent-history/")
+    assert second.startswith("https://storage.googleapis.com/chat-agent-history/acme/")
 
 
 async def test_a_file_keeps_its_name_and_type_under_the_user() -> None:
     session = FakeSession([FakeResponse(200), SIGNED])
     url = await images(session).publish_file(USER, "café 1.pdf", b"%PDF")
-    path = f"/chat-agent-history/{HASH}/files/abc/caf%C3%A9%201.pdf"
+    path = f"/chat-agent-history/acme/{HASH}/files/abc/caf%C3%A9%201.pdf"
     method, put_url, kwargs = session.calls[0]
     assert (method, put_url) == ("PUT", "https://storage.googleapis.com" + path)
     assert kwargs["headers"]["Content-Type"] == "application/pdf"

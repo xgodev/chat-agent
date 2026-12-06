@@ -10,6 +10,7 @@ from chat_agent.domain.ports import ConversationError, Saved, Session
 from tests.conftest import USER
 
 BUCKET = "https://storage.googleapis.com/chat-agent-history"
+TENANT = f"{BUCKET}/acme"
 HASH = hashlib.sha256(USER.encode()).hexdigest()
 THREAD = "spaces/AAA/threads/T1"
 
@@ -41,7 +42,7 @@ class FakeSession:
 
 
 def store(session: FakeSession) -> GcsConversations:
-    return GcsConversations(session, "chat-agent-history", 5.0)
+    return GcsConversations(session, "chat-agent-history", "acme", 5.0)
 
 
 async def test_load_reads_the_subject_of_the_user_with_its_session_and_time() -> None:
@@ -63,7 +64,7 @@ async def test_load_reads_the_subject_of_the_user_with_its_session_and_time() ->
         datetime(2026, 11, 26, 12, 0, tzinfo=UTC),
     )
     assert session.calls == [
-        ("GET", f"{BUCKET}/{HASH}/{THREAD}.jsonl", {"timeout": 5.0})
+        ("GET", f"{TENANT}/{HASH}/{THREAD}.jsonl", {"timeout": 5.0})
     ]
 
 
@@ -99,7 +100,7 @@ async def test_save_writes_the_transcript_with_its_session_id() -> None:
     assert session.calls == [
         (
             "PUT",
-            f"{BUCKET}/{HASH}/direct.jsonl",
+            f"{TENANT}/{HASH}/direct.jsonl",
             {
                 "data": b"conversation",
                 "headers": {
@@ -123,7 +124,7 @@ async def test_drop_deletes_the_subject_and_ignores_one_already_gone() -> None:
     await store(session).drop(USER, "direct")
     await store(session).drop(USER, "direct")
     assert [call[:2] for call in session.calls] == [
-        ("DELETE", f"{BUCKET}/{HASH}/direct.jsonl")
+        ("DELETE", f"{TENANT}/{HASH}/direct.jsonl")
     ] * 2
 
 

@@ -126,15 +126,20 @@ def build_app(
         if settings.history_bucket is not None:
             storage = storage_session_factory()
             conversations = GcsConversations(
-                storage, settings.history_bucket, settings.chat_timeout
+                storage, settings.history_bucket, tenant.name, settings.chat_timeout
             )
-            images = _images(settings, storage, settings.history_bucket)
+            images = _images(settings, storage, settings.history_bucket, tenant.name)
             # What the bot posts outside an answer reaches the next question.
-            outbox = GcsOutbox(storage, settings.history_bucket, settings.chat_timeout)
+            outbox = GcsOutbox(
+                storage, settings.history_bucket, tenant.name, settings.chat_timeout
+            )
         if settings.token_project is None:
             raise ConfigError("no token project configured")
         credentials = SecretManagerCredentials(
-            secrets_session_factory(), settings.token_project, settings.chat_timeout
+            secrets_session_factory(),
+            settings.token_project,
+            tenant.name,
+            settings.chat_timeout,
         )
         chat_session = session_factory(settings.chat_service_account)
         replier = ChatApiReplier(chat_session, settings.chat_timeout)
@@ -302,12 +307,14 @@ def _logins(session: Any, credentials: Credentials, timeout: float) -> dict[str,
     }
 
 
-def _images(settings: Settings, storage: Any, bucket: str) -> Images | None:
+def _images(
+    settings: Settings, storage: Any, bucket: str, tenant: str
+) -> Images | None:
     """Links signed by `CHAT_AGENT_IMAGE_SIGNER`, else by the Chat app's account."""
     signer = settings.image_signer or settings.chat_service_account
     if signer is None:
         return None
-    return GcsImages(storage, bucket, signer, settings.chat_timeout)
+    return GcsImages(storage, bucket, tenant, signer, settings.chat_timeout)
 
 
 def _verifier(settings: Settings) -> Verifier:

@@ -48,13 +48,14 @@ def _new_id() -> str:
 
 
 class GcsImages:
-    """Objects `<sha256(email)>/images/<id>.png` and `<sha256(email)>/files/<id>/
-    <name>` in `bucket`, signed by `signer`."""
+    """Objects `<tenant>/<sha256(email)>/images/<id>.png` and `<tenant>/<sha256(email)>/
+    files/<id>/<name>` in `bucket`, signed by `signer`."""
 
     def __init__(
         self,
         session: HttpSession,
         bucket: str,
+        tenant: str,
         signer: str,
         timeout: float,
         now: Callable[[], datetime] = _now,
@@ -62,6 +63,7 @@ class GcsImages:
     ) -> None:
         self._session = session
         self._bucket = bucket
+        self._tenant = tenant
         self._signer = signer
         self._timeout = timeout
         self._now = now
@@ -79,7 +81,8 @@ class GcsImages:
         return await self._upload(path, content, kind)
 
     def _folder(self, user: str) -> str:
-        return f"/{self._bucket}/{hashlib.sha256(user.lower().encode()).hexdigest()}"
+        digest = hashlib.sha256(user.lower().encode()).hexdigest()
+        return f"/{self._bucket}/{self._tenant}/{digest}"
 
     async def _upload(self, path: str, content: bytes, kind: str) -> str:
         response = await asyncio.to_thread(

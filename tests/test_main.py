@@ -217,13 +217,13 @@ def test_history_bucket_turns_the_gcs_history_on(tmp_path: Path) -> None:
 def test_bucket_and_signer_turn_the_images_on_with_the_same_storage_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built: list[tuple[object, str, str]] = []
+    built: list[tuple[object, str, str, str]] = []
 
     class Spy:
         def __init__(
-            self, session: object, bucket: str, signer: str, timeout: float
+            self, session: object, bucket: str, tenant: str, signer: str, timeout: float
         ) -> None:
-            built.append((session, bucket, signer))
+            built.append((session, bucket, tenant, signer))
 
     monkeypatch.setattr("chat_agent.main.GcsImages", Spy)
     base = replace(settings(tmp_path, local=False), history_bucket="history")
@@ -239,8 +239,8 @@ def test_bucket_and_signer_turn_the_images_on_with_the_same_storage_session(
             storage_session_factory=lambda: "pod",
         )
     assert built == [
-        ("pod", "history", "bot@app.iam.gserviceaccount.com"),
-        ("pod", "history", "pod@x.iam"),
+        ("pod", "history", "docs", "bot@app.iam.gserviceaccount.com"),
+        ("pod", "history", "docs", "pod@x.iam"),
     ]
 
 
@@ -362,11 +362,13 @@ async def test_learned_checks_in_the_background_while_serving() -> None:
 def test_bucket_turns_the_outbox_on_with_the_same_storage_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built: list[tuple[object, str]] = []
+    built: list[tuple[object, str, str]] = []
 
     class Spy:
-        def __init__(self, session: object, bucket: str, timeout: float) -> None:
-            built.append((session, bucket))
+        def __init__(
+            self, session: object, bucket: str, tenant: str, timeout: float
+        ) -> None:
+            built.append((session, bucket, tenant))
 
     monkeypatch.setattr("chat_agent.main.GcsOutbox", Spy)
     base = settings(tmp_path, local=False)
@@ -377,4 +379,4 @@ def test_bucket_turns_the_outbox_on_with_the_same_storage_session(
             secrets_session_factory=lambda: None,
             storage_session_factory=lambda: "pod",
         )
-    assert built == [("pod", "history")]
+    assert built == [("pod", "history", "docs")]

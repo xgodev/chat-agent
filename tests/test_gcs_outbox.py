@@ -6,11 +6,11 @@ from chat_agent.adapters.gcs_outbox import GcsOutbox
 from chat_agent.domain.ports import ConversationError
 from tests.test_gcs_conversations import BUCKET, FakeResponse, FakeSession
 
-URL = f"{BUCKET}/outbox/spaces/DM1.json"
+URL = f"{BUCKET}/acme/outbox/spaces/DM1.json"
 
 
 def outbox(session: FakeSession) -> GcsOutbox:
-    return GcsOutbox(session, "chat-agent-history", 5.0)
+    return GcsOutbox(session, "chat-agent-history", "acme", 5.0)
 
 
 async def test_add_appends_to_what_the_space_already_has() -> None:

@@ -40,16 +40,19 @@ class HttpSession(Protocol):
 
 
 class GcsConversations:
-    """Object `<sha256(email)>/<subject>.jsonl` in `bucket` (XML API) holds the transcript.
+    """Object `<tenant>/<sha256(email)>/<subject>.jsonl` in `bucket` (XML API) holds the
+    transcript.
 
     The email is lowercased and hashed, so object names reveal nobody and each user
     only reaches their own subjects. The session id goes in the object's metadata and
     `Last-Modified` tells when the subject was last saved.
     """
 
-    def __init__(self, session: HttpSession, bucket: str, timeout: float) -> None:
+    def __init__(
+        self, session: HttpSession, bucket: str, tenant: str, timeout: float
+    ) -> None:
         self._session = session
-        self._base = f"{API}/{bucket}"
+        self._base = f"{API}/{bucket}/{tenant}"
         self._timeout = timeout
 
     async def load(self, user: str, subject: str) -> Saved | None:

@@ -1,6 +1,7 @@
 """How the bot answers a free-text message with the skills of the tenant's marketplace."""
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,8 @@ FIELDS = frozenset(
     }
 )
 """Every field a catalog entry may hold."""
+TENANT_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?")
+"""The tenant name goes into secret and object names: lowercase, digits and inner `-`."""
 TOKEN_FIELDS = frozenset({"env", "title", "steps", "sample", "use", "email_env"})
 """Every field a token of `tokens` may hold; only `env` is required."""
 
@@ -106,7 +109,9 @@ def load_catalog(path: Path) -> CommandCatalog:
     """
     with path.open(encoding="utf-8") as handle:
         raw: dict[str, dict[str, object]] = json.load(handle)
-    for fields in raw.values():
+    for name, fields in raw.items():
+        if not TENANT_NAME.fullmatch(name):
+            raise ValueError(f"tenant name {name!r}: use 1-40 of a-z, 0-9 and inner -")
         unknown = sorted(set(fields) - FIELDS)
         if unknown:
             raise ValueError(f"unknown field: {', '.join(unknown)}")

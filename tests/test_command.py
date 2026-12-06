@@ -262,3 +262,13 @@ def test_load_catalog_rejects_an_optional_credential_it_does_not_know(
 ) -> None:
     with pytest.raises(UnknownCredential, match="xpto"):
         load_catalog(write_tenant(tmp_path, optional_credentials=["xpto"]))
+
+
+@pytest.mark.parametrize("name", ["Acme", "acme corp", "-acme", "acme-", "a" * 41, ""])
+def test_load_catalog_rejects_a_tenant_name_unfit_for_storage_names(
+    tmp_path: Path, name: str
+) -> None:
+    path = tmp_path / "tenant.json"
+    path.write_text(json.dumps({name: TENANT_FIELDS}), encoding="utf-8")
+    with pytest.raises(ValueError, match="tenant name"):
+        load_catalog(path)

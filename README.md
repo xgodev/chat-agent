@@ -86,6 +86,9 @@ One company's setup. Every customer-specific value lives here, never in the code
 }
 ```
 
+- The top key (`docs` above) is the tenant name: 1-40 of `a-z`, `0-9` and inner `-`. It
+  prefixes every stored name (`chat-agent-<tenant>-user-...` secrets, `<tenant>/...` objects),
+  so tenants sharing a project or a bucket never meet.
 - `credentials`: what a person must save before any answer (`claude` or `gemini`, the AI logins).
 - `optional_credentials`: used when saved; the agent asks for one only when a question needs it.
 - `tokens`: the user tokens this company needs. Each entry `<name>` gives the chat command
