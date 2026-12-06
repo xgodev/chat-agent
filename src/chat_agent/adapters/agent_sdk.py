@@ -31,6 +31,7 @@ from chat_agent.adapters.marketplace import (
     plugin_origins,
     plugin_paths,
 )
+from chat_agent.adapters.mcp_oauth import oauth_tokens
 from chat_agent.agent_session import ATTACHMENTS_ENV, INSTRUCTIONS_FILE_ENV, OUTPUT_ENV
 from chat_agent.domain.command import Command
 from chat_agent.domain.ports import (
@@ -168,6 +169,13 @@ class SdkAgent:
         question_env[INSTRUCTIONS_FILE_ENV] = str(root / command.instructions)
         requester = question_env.pop(REQUESTER_ENV, "")
         mcp: dict[str, McpServerConfig] = {}
+        # Each `oauth` token becomes its MCP server (Bearer header): Bash never sees it.
+        for name, (url, token) in oauth_tokens(command.tokens, question_env).items():
+            mcp[name] = {
+                "type": "http",
+                "url": url,
+                "headers": {"Authorization": f"Bearer {token}"},
+            }
         if self._issues is not None:
             mcp[LEARNING_SERVER] = learning_server(self._issues, requester)
         if self._docs is not None:

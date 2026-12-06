@@ -7,7 +7,7 @@ import pytest
 
 from chat_agent.adapters.local import MemoryOutbox
 from chat_agent.domain.command import Command, CommandCatalog
-from chat_agent.domain.credential import CredentialKind, builtins
+from chat_agent.domain.credential import CredentialKind, OAuthServer, builtins
 from chat_agent.domain.event import Attachment, ChatRequest
 from chat_agent.domain.ports import (
     AgentError,
@@ -28,7 +28,9 @@ from chat_agent.domain.service import (
     LEAKED,
     NO_COMMANDS,
     NO_MEDIA,
+    NO_OAUTH,
     NO_SYNC,
+    NOT_PASTED,
     ONLY_FILES,
     PRIVATE_ONLY,
     THREAD_SUBJECT,
@@ -257,6 +259,7 @@ def service(
     images: FakeImages | None = None,
     logins: dict[str, "FakeLogin"] | None = None,
     plugins: FakePlugins | None = None,
+    authorizer: "FakeAuthorizer | None" = None,
 ) -> tuple[BotService, FakeAgent, FakeReplier]:
     fake_agent = agent or FakeAgent()
     replier = FakeReplier()
@@ -271,6 +274,7 @@ def service(
         images=images,
         logins=logins,
         plugins=plugins,
+        authorizer=authorizer,
     )
     return bot, fake_agent, replier
 
@@ -1306,3 +1310,108 @@ class FailingOutbox:
 
     async def take(self, space: str) -> list[str]:
         raise ConversationError("GCS: HTTP 503")
+
+
+METRICS = CredentialKind(
+    name="metrics",
+    env="CHAT_AGENT_OAUTH_METRICS",
+    title="Metrics login",
+    steps=("You need a metrics account.",),
+    sample="",
+    use="The metrics MCP server is connected with the person's account.",
+    oauth=OAuthServer(
+        mcp_url="https://mcp.example.com/mcp",
+        authorize="https://mcp.example.com/authorize",
+        token="https://mcp.example.com/token",
+        register="https://mcp.example.com/register",
+    ),
+)
+METRICS_LINK = f"https://mcp.example.com/authorize?for={USER}"
+METRICS_GUIDE = (
+    "*Metrics login*\n"
+    "1. You need a metrics account.\n"
+    "2. Open this link (only yours, valid for 1 hour) and authorize: " + METRICS_LINK
+)
+
+
+@dataclass
+class FakeAuthorizer:
+    fail: bool = False
+    links: list[tuple[str, str]] = field(default_factory=list)
+
+    async def link(self, user: str, kind: str) -> str:
+        if self.fail:
+            raise CredentialError("metrics client registration: HTTP 503")
+        self.links.append((user, kind))
+        return METRICS_LINK
+
+
+def metrics_catalog() -> CommandCatalog:
+    return tenant(
+        tokens={**TOKENS, "metrics": METRICS}, optional_credentials=("metrics",)
+    )
+
+
+async def test_missing_oauth_token_gives_the_agent_a_link_made_for_the_user() -> None:
+    authorizer = FakeAuthorizer()
+    bot, agent, _ = service(metrics_catalog(), authorizer=authorizer)
+    reply = await bot.receive(request(direct=True))
+    assert reply.followup is not None
+    await reply.followup(MESSAGE)
+    context = agent.contexts[0]
+    assert "The person has not added yet: metrics." in context
+    assert METRICS_GUIDE in context
+    assert "/token metrics" not in context
+    assert authorizer.links == [(USER, "metrics")]
+
+
+async def test_missing_oauth_token_in_a_space_never_shows_the_link() -> None:
+    bot, agent, _ = service(metrics_catalog(), authorizer=FakeAuthorizer(fail=True))
+    reply = await bot.receive(request())
+    assert reply.followup is not None
+    await reply.followup(MESSAGE)
+    assert "The person has not added yet: metrics." in agent.contexts[0]
+    assert METRICS_LINK not in agent.contexts[0]
+
+
+async def test_saved_oauth_token_reaches_the_agent_with_its_use() -> None:
+    tokens = {(USER, "claude"): "sk-ana", (USER, "metrics"): "at-ana"}
+    bot, agent, _ = service(
+        metrics_catalog(),
+        credentials=FakeCredentials(tokens=tokens),
+        authorizer=FakeAuthorizer(),
+    )
+    reply = await bot.receive(request())
+    assert reply.followup is not None
+    await reply.followup(MESSAGE)
+    assert agent.calls[0][2]["CHAT_AGENT_OAUTH_METRICS"] == "at-ana"
+    assert METRICS.use in agent.contexts[0]
+
+
+async def test_oauth_token_is_off_without_an_authorizer() -> None:
+    bot, agent, _ = service(metrics_catalog())
+    reply = await bot.receive(request())
+    assert reply.followup is not None
+    await reply.followup(MESSAGE)
+    assert agent.contexts == [""]
+    token = await bot.receive(request(command="token", question="metrics", direct=True))
+    assert token == Reply(NO_OAUTH.format(name="metrics"))
+
+
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("metrics", METRICS_GUIDE),
+        ("metrics at-x", NOT_PASTED.format(name="metrics") + "\n\n" + METRICS_GUIDE),
+    ],
+)
+async def test_oauth_token_is_authorized_through_the_link_never_pasted(
+    question: str, text: str
+) -> None:
+    credentials = FakeCredentials()
+    bot, _, _ = service(
+        metrics_catalog(), credentials=credentials, authorizer=FakeAuthorizer()
+    )
+    reply = await bot.receive(request(command="token", question=question, direct=True))
+    assert reply == Reply(text)
+    assert (USER, "metrics") not in credentials.tokens

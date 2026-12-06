@@ -1,12 +1,12 @@
 """Credentials each user brings: the bot never answers with a shared account.
 
 Only the AI logins (`claude`, `gemini`) are built in; every other kind is a token the
-tenant declares in its config (`tokens`: name and env var).
+tenant declares in its config (`tokens`: name and env var, or an `oauth` MCP server).
 """
 
 import json
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 
 TOKEN_COMMAND = "token"
 
@@ -21,6 +21,26 @@ class UnknownCredential(Exception):
 
 
 @dataclass(frozen=True)
+class OAuthServer:
+    """A remote MCP server each person logs into with OAuth 2.1, from the chat.
+
+    The bot registers itself as a public client (`register`, no secret), sends the
+    person to `authorize` (PKCE S256, `scope`, `resource` and any extra `params` the
+    server wants in the query), trades the code at `token` on its own callback and
+    refreshes the token there. The agent reaches `mcp_url` with the person's access
+    token as a Bearer header.
+    """
+
+    mcp_url: str
+    authorize: str
+    token: str
+    register: str
+    scope: str = ""
+    resource: str = ""
+    params: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class CredentialKind:
     """A kind of user credential: the env var the agent gets it in, and how to make one.
 
@@ -31,6 +51,9 @@ class CredentialKind:
     `check` returns why a pasted value is not usable, or None when it is.
     `email_env`, when set, is the env var that gets the asking user's email next to the
     token (an API whose basic auth is email + token).
+    `oauth` kinds are never pasted: the person authorizes in the browser through a link
+    made for them, the bot saves what its callback gets, and the agent reaches the MCP
+    server with the access token (carried in `env` up to the agent, never to its tools).
     """
 
     name: str
@@ -43,17 +66,25 @@ class CredentialKind:
     button: str = ""
     account: str = ""
     email_env: str = ""
+    oauth: OAuthServer | None = None
 
     def login_guide(self) -> str:
         """The step of a kind made by login (`button`): which account to enter with."""
         return f"*{self.button}*: sign in with {self.account}."
 
-    def guide(self) -> str:
-        """Numbered steps to make the token, ending with the `/token` message to send."""
+    def guide(self, link: str = "") -> str:
+        """Numbered steps to make the token, ending with the `/token` message to send.
+
+        An `oauth` kind ends with `link` instead, the authorization made for the user.
+        """
         last = (
-            f"Here, in a private message to me, send /{TOKEN_COMMAND} {self.name}"
-            " followed by the token, like this:"
-            + command(f"/{TOKEN_COMMAND} {self.name} {self.sample}...")
+            f"Open this link (only yours, valid for 1 hour) and authorize: {link}"
+            if self.oauth is not None
+            else (
+                f"Here, in a private message to me, send /{TOKEN_COMMAND} {self.name}"
+                " followed by the token, like this:"
+                + command(f"/{TOKEN_COMMAND} {self.name} {self.sample}...")
+            )
         )
         steps = (*self.steps, last)
         numbered = "\n".join(f"{n}. {step}" for n, step in enumerate(steps, start=1))

@@ -6,7 +6,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from chat_agent.domain.credential import CredentialKind, UnknownCredential, builtins
+from chat_agent.domain.credential import (
+    CredentialKind,
+    OAuthServer,
+    UnknownCredential,
+    builtins,
+)
 from chat_agent.domain.ia import DEFAULT_IA, IAS
 
 DEFAULT_INSTRUCTIONS = ".chat-agent/instructions.md"
@@ -31,8 +36,16 @@ FIELDS = frozenset(
 """Every field a catalog entry may hold."""
 TENANT_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?")
 """The tenant name goes into secret and object names: lowercase, digits and inner `-`."""
-TOKEN_FIELDS = frozenset({"env", "title", "steps", "sample", "use", "email_env"})
-"""Every field a token of `tokens` may hold; only `env` is required."""
+TOKEN_FIELDS = frozenset(
+    {"env", "title", "steps", "sample", "use", "email_env", "oauth"}
+)
+"""Every field a token of `tokens` may hold; `env` is required unless `oauth`."""
+OAUTH_FIELDS = frozenset(
+    {"mcp_url", "authorize", "token", "register", "scope", "resource", "params"}
+)
+"""Every field of a token's `oauth`; the four endpoints are required."""
+OAUTH_ENV = "CHAT_AGENT_OAUTH_{name}"
+"""The env var an `oauth` token reaches the agent in when the tenant names none."""
 
 
 class AmbiguousCatalog(Exception):
@@ -155,16 +168,43 @@ def _tokens(value: object) -> dict[str, CredentialKind]:
             raise ValueError(f"token {name}: unknown field: {', '.join(unknown)}")
         if name in builtins():
             raise ValueError(f"token {name}: reserved name")
+        oauth = _oauth(name, fields["oauth"]) if "oauth" in fields else None
+        env = fields.get("env")
+        if env is None and oauth is not None:
+            env = OAUTH_ENV.format(name=re.sub(r"\W", "_", name).upper())
+        if env is None:
+            raise ValueError(f"token {name}: env is required")
         tokens[name] = CredentialKind(
             name=name,
-            env=str(fields["env"]),
+            env=str(env),
             title=str(fields.get("title", f"Token {name}")),
             steps=_strings(fields.get("steps", [])),
             sample=str(fields.get("sample", "")),
             use=str(fields.get("use", "")),
             email_env=str(fields.get("email_env", "")),
+            oauth=oauth,
         )
     return tokens
+
+
+def _oauth(name: str, value: object) -> OAuthServer:
+    """A token's `oauth` field: the MCP server and its OAuth endpoints."""
+    fields = _mapping_of(value)
+    unknown = sorted(set(fields) - OAUTH_FIELDS)
+    if unknown:
+        raise ValueError(f"token {name}: unknown oauth field: {', '.join(unknown)}")
+    missing = sorted({"mcp_url", "authorize", "token", "register"} - set(fields))
+    if missing:
+        raise ValueError(f"token {name}: oauth needs {', '.join(missing)}")
+    return OAuthServer(
+        mcp_url=str(fields["mcp_url"]),
+        authorize=str(fields["authorize"]),
+        token=str(fields["token"]),
+        register=str(fields["register"]),
+        scope=str(fields.get("scope", "")),
+        resource=str(fields.get("resource", "")),
+        params=_mapping(fields.get("params", {})),
+    )
 
 
 def _mapping_of(value: object) -> dict[str, object]:

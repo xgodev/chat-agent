@@ -2,14 +2,16 @@
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from html import escape
 from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from chat_agent.adapters.chat_api import button_card
 from chat_agent.adapters.google_token import InvalidToken
+from chat_agent.adapters.mcp_oauth import CALLBACK_PATH, InvalidState
 from chat_agent.domain.event import ChatRequest, InvalidEvent, parse_event
 from chat_agent.domain.ports import CredentialError, Replier
 from chat_agent.domain.service import Reply
@@ -33,6 +35,10 @@ class Sender(Protocol):
     async def send(self, token: str | None, to: str, text: str) -> str: ...
 
 
+class Authorization(Protocol):
+    async def complete(self, code: str, state: str) -> tuple[str, str]: ...
+
+
 WEBHOOK_PATH = "/webhook"
 BEARER = "Bearer "
 WEBHOOK_STATUS: tuple[tuple[type[Exception], int], ...] = (
@@ -48,15 +54,51 @@ AVATAR = Path(__file__).parent / "static" / "bot.png"
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
 
-def create_health_app(lifespan: Lifespan | None = None) -> FastAPI:
-    """App with `GET /healthz`; `lifespan` wraps its run."""
+DONE = "{kind} is connected. Go back to the chat and ask again."
+FAILED = "I could not connect: {reason}. Ask for a new link in the chat."
+
+
+def create_health_app(
+    lifespan: Lifespan | None = None, oauth: Authorization | None = None
+) -> FastAPI:
+    """App with `GET /healthz`; `lifespan` wraps its run.
+
+    With `oauth`, also the OAuth callback of the tenant's `oauth` MCP servers, where
+    the user's browser lands after authorizing.
+    """
     app = FastAPI(title="chat-agent", lifespan=lifespan)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    if oauth is not None:
+        _oauth_callback(app, oauth)
     return app
+
+
+def _oauth_callback(app: FastAPI, oauth: Authorization) -> None:
+    @app.get(CALLBACK_PATH)
+    async def callback(
+        code: str | None = None, state: str | None = None, error: str | None = None
+    ) -> HTMLResponse:
+        if error is not None or code is None or state is None:
+            return _page(FAILED.format(reason=error or "incomplete authorization"), 400)
+        try:
+            _, kind = await oauth.complete(code, state)
+        except InvalidState as invalid:
+            return _page(FAILED.format(reason=str(invalid)), 400)
+        except CredentialError as failure:
+            return _page(FAILED.format(reason=str(failure)), 502)
+        return _page(DONE.format(kind=kind), 200)
+
+
+def _page(text: str, status: int) -> HTMLResponse:
+    body = (
+        "<!doctype html><meta charset=utf-8><title>chat-agent</title>"
+        f"<p>{escape(text)}</p>"
+    )
+    return HTMLResponse(body, status_code=status)
 
 
 def create_app(
@@ -65,16 +107,18 @@ def create_app(
     replier: Replier,
     lifespan: Lifespan | None = None,
     webhook: Sender | None = None,
+    oauth: Authorization | None = None,
 ) -> FastAPI:
     """App with `POST /` (Chat events), `GET /bot.png` and `GET /healthz`; `lifespan` wraps its run.
 
-    With `webhook`, also `POST /webhook`, where other systems send messages.
+    With `webhook`, also `POST /webhook`, where other systems send messages; with
+    `oauth`, also the OAuth callback (`create_health_app`).
 
     A reply without followup is the synchronous answer. With a followup, the reply is
     posted through `replier` (a synchronous answer has no name to edit later) and the
     followup turns that message into the answer.
     """
-    app = create_health_app(lifespan)
+    app = create_health_app(lifespan, oauth)
 
     @app.post("/")
     async def on_event(

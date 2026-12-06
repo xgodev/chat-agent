@@ -15,6 +15,7 @@ from chat_agent.adapters.docs_index import DocsIndex
 from chat_agent.adapters.gemini_cli import GeminiAgent, run_process
 from chat_agent.adapters.learning_http import ChatDoor, DocsDoor, LearningDoor
 from chat_agent.adapters.local import FixedPlugins, MemoryCredentials
+from chat_agent.domain.credential import CredentialKind, OAuthServer
 from chat_agent.domain.ports import AgentError, Session
 from chat_agent.domain.webhook import Webhook
 from tests.conftest import DOCS
@@ -25,6 +26,19 @@ AGENT_CLI = Path("/usr/local/bin/claude-agent")
 GEMINI = dataclasses.replace(DOCS, ia="gemini", model="flash")
 LOGIN = '{"refresh_token": "r-ana"}'
 ENV = {"CHAT_AGENT_GEMINI_CREDENTIALS": LOGIN}
+METRICS = CredentialKind(
+    name="metrics",
+    env="CHAT_AGENT_OAUTH_METRICS",
+    title="Metrics login",
+    steps=(),
+    sample="",
+    oauth=OAuthServer(
+        mcp_url="https://mcp.example.com/mcp",
+        authorize="https://mcp.example.com/authorize",
+        token="https://mcp.example.com/token",
+        register="https://mcp.example.com/register",
+    ),
+)
 
 # Lines the Gemini CLI 0.71.1 printed in the pod (docs/multi-ia, 2026-11-29).
 INIT = (
@@ -570,3 +584,25 @@ async def test_chat_is_a_server_of_the_question(tmp_path: Path) -> None:
     env = {**ENV, "CHAT_AGENT_REQUESTER": "ana@acme.example"}
     await agent(tmp_path, runner, chat=door).ask(GEMINI, "q", env, "")
     assert seen and door._open == {}
+
+
+async def test_an_oauth_token_is_a_server_of_the_question_out_of_the_env(
+    tmp_path: Path,
+) -> None:
+    servers: list[dict[str, Any]] = []
+
+    def cli(env: Mapping[str, str]) -> None:
+        settings = json.loads(env["CHAT_AGENT_GEMINI_SETTINGS"])
+        servers.append(settings["mcpServers"]["metrics"])
+
+    runner = FakeRunner(hook=cli)
+    command = dataclasses.replace(GEMINI, tokens={"metrics": METRICS})
+    env = {**ENV, "CHAT_AGENT_OAUTH_METRICS": "at-ana"}
+    await agent(tmp_path, runner).ask(command, "q", env, "")
+    assert servers == [
+        {
+            "httpUrl": "https://mcp.example.com/mcp",
+            "headers": {"Authorization": "Bearer at-ana"},
+        }
+    ]
+    assert "CHAT_AGENT_OAUTH_METRICS" not in runner.calls[0][1]

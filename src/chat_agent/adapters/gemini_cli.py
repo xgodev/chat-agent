@@ -34,6 +34,7 @@ from chat_agent.adapters.gemini_failure import failure
 from chat_agent.adapters.gitlab_issues import SERVER as LEARNING_SERVER
 from chat_agent.adapters.learning_http import McpDoor
 from chat_agent.adapters.marketplace import plugin_origins, plugin_paths
+from chat_agent.adapters.mcp_oauth import oauth_tokens
 from chat_agent.agent_session import (
     GEMINI,
     GEMINI_PROJECT_ENV,
@@ -225,7 +226,11 @@ class GeminiAgent:
         self, command: Command, env: dict[str, str], root: Path, paths: list[Path]
     ) -> dict[str, Any]:
         """The MCP servers of one question, as the Gemini CLI's settings name them."""
-        servers: dict[str, Any] = {}
+        servers: dict[str, Any] = {
+            # Each `oauth` token becomes its MCP server, out of the CLI's env.
+            name: {"httpUrl": url, "headers": {"Authorization": f"Bearer {token}"}}
+            for name, (url, token) in oauth_tokens(command.tokens, env).items()
+        }
         if self._browser is not None:
             if root not in self._origins:
                 self._origins[root] = plugin_origins(paths)

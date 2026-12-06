@@ -26,6 +26,7 @@ from chat_agent.domain.ports import (
     REQUESTER_ENV,
     Agent,
     AgentError,
+    Authorizer,
     ConversationError,
     Conversations,
     CredentialError,
@@ -80,6 +81,8 @@ PRIVATE_ONLY = (
     "I only set up tokens in private, never in a space with other people: message"
     " me directly and I will show you the steps there."
 )
+NOT_PASTED = "{name} is not pasted: authorize it through the link."
+NO_OAUTH = "I cannot connect {name} in this install."
 LEAKED = "The token you sent is visible in the space: revoke it and make a new one."
 ONLY_FILES = "Read the attached files and say, briefly, what they hold."
 FILES_LIST = (
@@ -132,7 +135,8 @@ class BotService:
     Whenever a credential is missing, the bot teaches step by step how to make it, but
     only in a direct message: in a space it never asks for nor teaches a token (nor
     posts a login link), it asks to be called in private. The kinds are the AI logins
-    and the tenant's `tokens`.
+    and the tenant's `tokens`; `oauth` ones (granted through a browser link) exist
+    only with an `authorizer`.
     Files uploaded with the message are downloaded through `media` and handed to the
     agent; Google Drive files are not readable, and the answer says so.
 
@@ -158,7 +162,9 @@ class BotService:
         logins: Mapping[str, Login] | None = None,
         plugins: Plugins | None = None,
         outbox: Outbox | None = None,
+        authorizer: Authorizer | None = None,
     ) -> None:
+        self._authorizer = authorizer
         self._command = catalog.single()
         self._outbox = outbox
         self._plugins = plugins
@@ -171,7 +177,11 @@ class BotService:
         self._conversations = conversations
         self._now = now
         self._kinds = self._command.kinds()
-        self._optional = self._command.optional_credentials
+        self._optional = tuple(
+            name
+            for name in self._command.optional_credentials
+            if authorizer is not None or self._kinds[name].oauth is None
+        )
 
     async def receive(self, request: ChatRequest) -> Reply:
         """Decide the immediate reply and, when there is slow work, the followup.
@@ -421,6 +431,13 @@ class BotService:
             return Reply(f"{LEAKED} {PRIVATE_ONLY}" if token else PRIVATE_ONLY)
         if name not in self._kinds:
             return await self._token_help(request.user)
+        if self._kinds[name].oauth is not None:
+            if self._authorizer is None:
+                return Reply(NO_OAUTH.format(name=name))
+            guide, _ = await self._guides(request.user, (name,))
+            return Reply(
+                f"{NOT_PASTED.format(name=name)}\n\n{guide}" if token else guide
+            )
         if not token:
             guide, buttons = await self._guides(request.user, (name,))
             return Reply(guide, buttons=buttons)
@@ -545,7 +562,8 @@ class BotService:
         self, user: str, names: Sequence[str]
     ) -> tuple[str, tuple[tuple[str, str], ...]]:
         """Steps of each kind and the login buttons. A kind with a login is one line
-        and a button, with one closing line on the code for all of them."""
+        and a button, with one closing line on the code for all of them; an `oauth`
+        one ends with a link made for `user`."""
         guides: list[str] = []
         buttons: list[tuple[str, str]] = []
         for name in names:
@@ -554,7 +572,10 @@ class BotService:
                 buttons.append((self._kinds[name].button, await login.link(user)))
                 guides.append(self._kinds[name].login_guide())
                 continue
-            guides.append(self._kinds[name].guide())
+            link = ""
+            if self._kinds[name].oauth is not None and self._authorizer is not None:
+                link = await self._authorizer.link(user, name)
+            guides.append(self._kinds[name].guide(link))
         if buttons:
             logins = len(buttons)
             guides.insert(logins, PASTE_CODE)

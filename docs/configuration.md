@@ -18,7 +18,7 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 | `CHAT_AGENT_MODE` | `http` | `http` or `pubsub` |
 | `CHAT_AGENT_AUDIENCE` | — | The URL Chat calls, checked in its token. Required in HTTP mode outside local mode |
 | `CHAT_AGENT_SUBSCRIPTION` | — | `projects/<p>/subscriptions/<s>` of the Chat events. Required in Pub/Sub mode |
-| `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out |
+| `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out and in the OAuth callback (`<url>/oauth/callback`). Without it the `oauth` tokens are off |
 | `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | — | Service account of the Chat app's project the pod impersonates to post |
 | `CHAT_AGENT_CHAT_TIMEOUT` | `10` | Seconds of each call to the Chat and cloud APIs |
 | `CHAT_AGENT_TOKEN_PROJECT` | — | Project of the Secret Manager that keeps the user tokens. Required outside local mode |
@@ -105,6 +105,7 @@ the agent in the environment variable `env`.
 | `steps` | Numbered steps shown to the person to make the token |
 | `sample` | Start of a valid token, shown in the example `/token` line |
 | `use` | Tells the agent what the token allows |
+| `oauth` | The token is a per-user OAuth login to a remote MCP server, below. `env` is then optional (default `CHAT_AGENT_OAUTH_<NAME>`) |
 
 `claude` and `gemini` are built in: they are the AI logins (see [usage](usage.md)).
 
@@ -118,6 +119,51 @@ Variables the agent session gives meaning to:
   `https://gitlab.com` and `https://bitbucket.org` that answers with that token.
 
 Any other `env` is just an environment variable that skills and tools can read.
+
+### OAuth login to a remote MCP server
+
+A token with `oauth` is not pasted: `/token <name>` (and the guide the agent shows when it
+is missing) gives the person a link, only theirs and valid for 1 hour. They authorize in
+the browser, the provider sends them back to `<CHAT_AGENT_PUBLIC_URL>/oauth/callback`, and
+the bot saves the tokens in the user tokens store. Each question then reaches the MCP
+server as the person: the access token goes in its `Authorization: Bearer` header (never in
+the agent's shell), refreshed 5 minutes before it expires. When the refresh is refused, the
+person gets a new link.
+
+The server must allow dynamic client registration with no secret
+(`token_endpoint_auth_method: none`), PKCE S256 and the `authorization_code` and
+`refresh_token` grants. The bot registers once per process with the callback above as its
+redirect URI. The `state` of each link is signed with a key the bot makes on first use and
+keeps in the user tokens store (user `chat-agent-bot`, kind `oauth-state-key`), so any
+replica takes the callback.
+
+| `oauth` field | Meaning |
+|---|---|
+| `mcp_url` | Required. The MCP server (streamable HTTP) the agent calls with the token |
+| `authorize` | Required. Authorization endpoint |
+| `token` | Required. Token endpoint |
+| `register` | Required. Dynamic client registration endpoint |
+| `scope` | Scope asked in the registration and the link |
+| `resource` | Resource indicator (RFC 8707) sent in the link and the token requests |
+| `params` | Extra query parameters of the authorization link |
+
+```json
+"tokens": {
+  "metrics": {
+    "title": "Metrics login",
+    "steps": ["You need an account on the metrics provider."],
+    "use": "The metrics MCP server answers as the person.",
+    "oauth": {
+      "mcp_url": "https://mcp.example.com/mcp",
+      "authorize": "https://auth.example.com/oauth/authorize",
+      "token": "https://auth.example.com/oauth/token",
+      "register": "https://auth.example.com/oauth/register",
+      "scope": "mcp:read",
+      "resource": "https://mcp.example.com"
+    }
+  }
+}
+```
 
 ## The marketplace
 
