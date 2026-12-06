@@ -4,11 +4,54 @@ chat-agent runs as one container: a FastAPI server that receives Google Chat eve
 starts one agent CLI process (Claude or Gemini) per question. This page covers the image,
 the Google Cloud resources, the Google Chat app and the Kubernetes pod.
 
-## 1. Build the image
+## 1. The image
+
+Each version tag `v*` of this repo publishes `ghcr.io/xgodev/chat-agent:<tag>` (GitHub
+Actions, `.github/workflows/image.yml`). `:latest` follows the last release tag, never a
+prerelease one (a tag with `-`, such as `v1.2.0-rc.1`). The package is private.
+
+To build it locally instead:
 
 ```bash
 docker build -t chat-agent .
 ```
+
+### A tenant's image
+
+A tenant keeps its own repository with its `tenant.json` and a Dockerfile on top of a
+pinned version:
+
+```dockerfile
+FROM ghcr.io/xgodev/chat-agent:v0.1.0
+COPY tenant.json /etc/chat-agent/tenant.json
+```
+
+The tenant file then travels with the image instead of a mounted ConfigMap (a mounted file
+at `/etc/chat-agent/tenant.json` still wins over the copied one).
+
+### Pulling from another CI
+
+The package is private, so the tenant's CI logs in to GHCR before the build:
+
+1. Create a token that reads the package: a GitHub fine-grained or classic personal access
+   token of an account with read access to `xgodev/chat-agent`, scope `read:packages`.
+2. Store it in the CI as a masked secret (here `GHCR_TOKEN`) with the account name
+   (`GHCR_USER`).
+3. Log in before `docker build`:
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+docker build -t <tenant registry>/chat-agent:<version> .
+docker push <tenant registry>/chat-agent:<version>
+```
+
+In a GitHub Actions workflow of a repository that was given read access to the package
+(package settings > Manage Actions access), `GITHUB_TOKEN` with `packages: read` is enough.
+
+The cluster then pulls the tenant's image from the tenant's own registry and needs no
+GHCR access.
+
+### What it holds
 
 The image holds the bot (Python 3.12, `/app/.venv`) and everything the agent may run:
 Claude Agent SDK (with its bundled Claude CLI), Gemini CLI 0.71.1, Playwright MCP 0.0.86 on
