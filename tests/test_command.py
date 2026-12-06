@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from chat_agent.domain.command import AmbiguousCatalog, CommandCatalog, load_catalog
-from chat_agent.domain.credential import OAuthServer, UnknownCredential
+from chat_agent.domain.credential import OAuthServer, TokenRefresh, UnknownCredential
 from tests.conftest import DOCS
 
 
@@ -320,3 +320,95 @@ def test_load_catalog_rejects_a_tenant_name_unfit_for_storage_names(
     path.write_text(json.dumps({name: TENANT_FIELDS}), encoding="utf-8")
     with pytest.raises(ValueError, match="tenant name"):
         load_catalog(path)
+
+
+REFRESH = {
+    "url": "https://portal.example.com/refresh",
+    "body": {"t": "{refresh_token}"},
+}
+
+
+def test_load_catalog_reads_a_refresh_token_and_its_check(tmp_path: Path) -> None:
+    tokens = {
+        "portal": {
+            "env": "PORTAL_TOKEN",
+            "refresh": {
+                **REFRESH,
+                "form": True,
+                "answer": "data.login",
+                "margin": 60,
+                "on_save": False,
+                "cookie": "portal.token",
+                "bare": "[a-z]{8,}",
+            },
+        },
+        "cloud": {
+            "env": "CLOUD_JSON",
+            "check": {
+                "required": ["client_id"],
+                "equals": {"type": "authorized_user"},
+                "message": "paste the whole login file.",
+            },
+        },
+        "plain": {"env": "PLAIN", "refresh": REFRESH},
+    }
+    command = load_catalog(write_tenant(tmp_path, tokens=tokens)).single()
+    portal = command.tokens["portal"]
+    assert portal.refresh == TokenRefresh(
+        url="https://portal.example.com/refresh",
+        body={"t": "{refresh_token}"},
+        form=True,
+        answer="data.login",
+        margin=60,
+        on_save=False,
+        cookie="portal.token",
+        bare="[a-z]{8,}",
+    )
+    assert portal.check("abcdefghij") is None
+    assert portal.check("ABC") == (
+        "this is not a portal login: paste what the steps copy."
+    )
+    plain = command.tokens["plain"].refresh
+    assert plain is not None and (plain.margin, plain.on_save) == (300, True)
+    cloud = command.tokens["cloud"]
+    assert cloud.refresh is None
+    assert cloud.check('{"type": "authorized_user", "client_id": "c"}') is None
+    assert cloud.check("{}") == "paste the whole login file."
+
+
+def test_a_refresh_token_with_a_check_message_answers_with_it(tmp_path: Path) -> None:
+    tokens = {
+        "portal": {
+            "env": "P",
+            "refresh": REFRESH,
+            "check": {"message": "copy the cookie again.", "pattern": "\\{.*"},
+        }
+    }
+    portal = load_catalog(write_tenant(tmp_path, tokens=tokens)).single()
+    kind = portal.tokens["portal"]
+    assert kind.check("nope") == "copy the cookie again."
+    assert kind.check('{"access_token": "a"}') is None
+
+
+@pytest.mark.parametrize(
+    ("token", "problem"),
+    [
+        ({"env": "X", "check": {"size": 1}}, "token t: unknown check field: size"),
+        ({"env": "X", "check": {"pattern": "("}}, "token t: check pattern"),
+        ({"env": "X", "refresh": {"url": "u"}}, "token t: refresh needs body"),
+        (
+            {"env": "X", "refresh": {**REFRESH, "port": 1}},
+            "token t: unknown refresh field: port",
+        ),
+        ({"env": "X", "refresh": {**REFRESH, "bare": "["}}, "token t: refresh bare"),
+        (
+            {"oauth": OAUTH, "refresh": REFRESH},
+            "token t: oauth and refresh do not go together",
+        ),
+    ],
+)
+def test_load_catalog_rejects_a_bad_check_or_refresh(
+    tmp_path: Path, token: dict[str, object], problem: str
+) -> None:
+    with pytest.raises(ValueError, match=problem):
+        load_catalog(write_tenant(tmp_path, tokens={"t": token}))

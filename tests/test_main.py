@@ -456,3 +456,23 @@ def test_without_a_public_url_there_is_no_oauth_callback(tmp_path: Path) -> None
     local = settings(tmp_path, local=True, tokens=OAUTH_TOKENS)
     app = build_app(local, session_factory=lambda _: None)
     assert TestClient(app).get("/oauth/callback").status_code == 404
+
+
+def test_a_refresh_token_renews_through_its_own_session(tmp_path: Path) -> None:
+    sessions: list[str] = []
+    tokens = {
+        "portal": {
+            "env": "PORTAL_TOKEN",
+            "refresh": {
+                "url": "https://portal.example.com/refresh",
+                "body": {"refreshToken": "{refresh_token}"},
+            },
+        }
+    }
+    local = settings(tmp_path, local=True, tokens=tokens)
+    build_app(
+        local,
+        session_factory=lambda _: None,
+        refresh_session_factory=lambda: sessions.append("refresh"),
+    )
+    assert sessions == ["refresh"]

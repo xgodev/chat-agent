@@ -5,8 +5,11 @@ tenant declares in its config (`tokens`: name and env var, or an `oauth` MCP ser
 """
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import unquote
 
 TOKEN_COMMAND = "token"
 
@@ -41,6 +44,126 @@ class OAuthServer:
 
 
 @dataclass(frozen=True)
+class TokenCheck:
+    """What a pasted token must look like, else why it is not usable.
+
+    `equals` (field: value) and `required` (non-empty fields) make the token a JSON
+    object; `pattern` is a regex the whole (stripped) token must match. `message`, when
+    set, is the one answer for every problem.
+    """
+
+    required: tuple[str, ...] = ()
+    equals: Mapping[str, str] = field(default_factory=dict)
+    pattern: str = ""
+    message: str = ""
+
+    def problem(self, token: str) -> str | None:
+        """Why `token` is not usable, or None when it is."""
+        found = self._problem(token)
+        return None if found is None else self.message or found
+
+    def _problem(self, token: str) -> str | None:
+        if self.pattern and not re.fullmatch(self.pattern, token.strip()):
+            return "this does not look like the token the steps make."
+        if not self.required and not self.equals:
+            return None
+        return self._json_problem(token)
+
+    def _json_problem(self, token: str) -> str | None:
+        try:
+            data = json.loads(token)
+        except ValueError:
+            return NOT_A_FILE
+        if not isinstance(data, dict) or any(
+            data.get(key) != value for key, value in self.equals.items()
+        ):
+            return "this is not the file the steps make."
+        if any(not data.get(key) for key in self.required):
+            return INCOMPLETE
+        return None
+
+
+REFRESH_TOKEN = "{refresh_token}"
+"""Placeholder of the refresh token in a `TokenRefresh` body."""
+
+
+@dataclass(frozen=True)
+class TokenRefresh:
+    """A pasted login the bot renews with its refresh token before it expires.
+
+    The person pastes a JSON login (`access_token`, and `refresh_token` and
+    `expires_in` in seconds to be renewable), URL-encoded or not, maybe as a cookie
+    `<cookie>=<value>`; or a bare access token matching `bare` (not renewable). The bot
+    renews it by POSTing `body` (JSON, or a form with `form`) to `url`, every string
+    `{refresh_token}` in it replaced; the new login sits at `answer` (dot path, empty:
+    the whole answer; a string there is a JSON login). Renewed `margin` seconds before
+    it expires, and once right when saved (`on_save`), since a single-use refresh token
+    the person's browser also holds would be spent by whichever renews first.
+    """
+
+    url: str
+    body: Mapping[str, Any]
+    form: bool = False
+    answer: str = ""
+    margin: int = 300
+    on_save: bool = True
+    cookie: str = ""
+    bare: str = ""
+
+    def parse(self, value: str) -> dict[str, Any] | None:
+        """The login in a pasted `value`, or None when it holds none."""
+        text = value.strip()
+        if self.cookie:
+            text = text.removeprefix(f"{self.cookie}=")
+        decoded = unquote(text)
+        text = decoded if decoded.startswith("{") else text
+        if not text.startswith("{"):
+            return {"access_token": text} if self._bare(text) else None
+        try:
+            return login(json.loads(text))
+        except ValueError:
+            return None
+
+    def _bare(self, text: str) -> bool:
+        return bool(self.bare) and re.fullmatch(self.bare, text) is not None
+
+    def request(self, refresh_token: str) -> dict[str, Any]:
+        """The keyword arguments of the renewal POST."""
+        body = _filled(self.body, refresh_token)
+        return {"data": body} if self.form else {"json": body}
+
+    def renewed(self, answer: Any) -> dict[str, Any] | None:  # reason: any JSON
+        """The login in the renewal `answer`, or None when it holds none."""
+        found = answer
+        for key in filter(None, self.answer.split(".")):
+            found = found.get(key) if isinstance(found, dict) else None
+        if isinstance(found, str):
+            try:
+                found = json.loads(found)
+            except ValueError:
+                return None
+        return login(found)
+
+
+def login(data: Any) -> dict[str, Any] | None:  # reason: any JSON
+    """`data` when it is a JSON login (an object with a string `access_token`)."""
+    if not isinstance(data, dict) or not isinstance(data.get("access_token"), str):
+        return None
+    return {str(key): item for key, item in data.items()}
+
+
+def _filled(value: Any, refresh_token: str) -> Any:  # reason: any JSON
+    """`value` with every string `{refresh_token}` replaced by `refresh_token`."""
+    if isinstance(value, str):
+        return value.replace(REFRESH_TOKEN, refresh_token)
+    if isinstance(value, Mapping):
+        return {key: _filled(item, refresh_token) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_filled(item, refresh_token) for item in value]
+    return value
+
+
+@dataclass(frozen=True)
 class CredentialKind:
     """A kind of user credential: the env var the agent gets it in, and how to make one.
 
@@ -54,6 +177,8 @@ class CredentialKind:
     `oauth` kinds are never pasted: the person authorizes in the browser through a link
     made for them, the bot saves what its callback gets, and the agent reaches the MCP
     server with the access token (carried in `env` up to the agent, never to its tools).
+    `refresh` kinds are a pasted login the bot keeps and renews: the agent gets only its
+    access token.
     """
 
     name: str
@@ -67,6 +192,7 @@ class CredentialKind:
     account: str = ""
     email_env: str = ""
     oauth: OAuthServer | None = None
+    refresh: TokenRefresh | None = None
 
     def login_guide(self) -> str:
         """The step of a kind made by login (`button`): which account to enter with."""
