@@ -14,7 +14,8 @@ web front is just one client of that API: any other system of the company can us
   - **REST**: send a message, list the person's conversations, open one, start a new one,
     `/token` and the other commands, download output files.
   - **WebSocket**: the answer arrives while it is written (streamed), plus the agent's progress,
-    instead of a `...` placeholder edited at the end.
+    instead of a `...` placeholder edited at the end. First step: each message change (`...`,
+    then the answer) is pushed; token-by-token streaming from the AI is its own next plan.
 - A web chat page served by chat-agent itself (no separate server): conversation list, messages
   with markdown, images and files, attachments, the `/token` guide and the AI login buttons.
 - **Authentication in any form**, chosen per tenant in its config, behind one interface
@@ -28,13 +29,19 @@ web front is just one client of that API: any other system of the company can us
   - local users with password (self-hosted without any identity provider).
   A new form is a new adapter plus one line in the registry, never a change in the core. A tenant
   may enable more than one (e.g. OIDC for people and API keys for systems).
+- **Ready for gRPC one day** (João, 2026-12-06: "prepara para um dia ter"): every operation lives
+  in one transport-neutral service (`ChatApi`) with plain request/response types; REST and
+  WebSocket are thin doors that only map HTTP to those calls, and so will be a gRPC door. Every
+  call is unary (request → response) or a server stream of events (the answer), both shapes gRPC
+  has. Authentication sits before the doors (`Authenticator` reads a credential, never an HTTP
+  object), so the same login works for a gRPC call's metadata.
 - The core keeps not knowing the channel: the web channel produces the same normalized event
   (tenant, user id, conversation id, text, attachments) and implements the same replier port.
 
 ## Non-goals (now)
 
-- gRPC. Browsers cannot call it without a proxy; it comes as one more door over the same core
-  when a company system needs it.
+- gRPC. Browsers cannot call it without a proxy; it comes later as one more door over the same
+  core when a company system needs it.
 - An admin panel (tenants stay configured by file/env).
 - Telegram and WhatsApp (separate channels).
 
