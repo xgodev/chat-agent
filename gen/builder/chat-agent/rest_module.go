@@ -15,10 +15,12 @@ import (
 	echorequestid "github.com/xgodev/boost/factory/contrib/labstack/echo/v4/plugins/native/requestid"
 	echofx "github.com/xgodev/boost/fx/modules/factory/contrib/labstack/echo/v4"
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
+	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
 	src_avatar_840858bf "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/avatar"
 	src_event_db8e1835 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/event"
 	src_health_da6f74eb "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/health"
+	src_mcp_13f5b1af "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/mcp"
 	src_webhook_ecdb2844 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/webhook"
 )
 
@@ -42,12 +44,14 @@ func RestModule() fx.Option {
 				}
 			}),
 			gen_event_db8e1835.NewModule(),
+			gen_mcp_13f5b1af.NewModule(),
 			gen_webhook_ecdb2844.NewModule(),
-			fx.Invoke(func(srv *boostecho.Server, h0 *src_event_db8e1835.Handler, h1 *src_webhook_ecdb2844.Handler) {
+			fx.Invoke(func(srv *boostecho.Server, h0 *src_event_db8e1835.Handler, h1 *src_mcp_13f5b1af.Handler, h2 *src_webhook_ecdb2844.Handler) {
 				srv.Add("POST", "/", h0.Receive)
 				srv.Add("GET", "/bot.png", src_avatar_840858bf.Avatar)
 				srv.Add("GET", "/healthz", src_health_da6f74eb.Healthz)
-				srv.Add("POST", "/webhook", h1.Send)
+				srv.Add("POST", "/mcp/:server", h1.Serve)
+				srv.Add("POST", "/webhook", h2.Send)
 			}),
 		)
 	})

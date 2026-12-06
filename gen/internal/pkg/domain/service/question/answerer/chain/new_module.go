@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/fx"
 
+	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
 	src_chain_00e5ee79 "github.com/xgodev/chat-agent/internal/pkg/domain/service/question/answerer/chain"
 )
 
@@ -20,6 +21,7 @@ func NewModule() fx.Option {
 
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/question/answerer/chain.New",
+			gen_servers_56b3e6df.ProvideModule(),
 			OptionsModule(),
 			fx.Provide(src_chain_00e5ee79.New),
 		)

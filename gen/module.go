@@ -6,12 +6,14 @@ import (
 	"go.uber.org/fx"
 
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
+	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
 	gen_log_b06cba39 "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/log"
 	gen_anyone_dbaa0cac "github.com/xgodev/chat-agent/gen/internal/pkg/client/request/verifier/anyone"
 	gen_memory_8bd07d87 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/conversation/memory"
 	gen_memory_cce73fbd "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/memory"
 	gen_memory_2b4dbdcb "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/outbox/memory"
+	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
 	gen_receiver_c3bdff5d "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/message/receiver"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
@@ -23,12 +25,15 @@ import (
 func Module() fx.Option {
 	return fx.Options(
 		gen_event_db8e1835.NewModule(),
+		gen_mcp_13f5b1af.NewModule(),
 		gen_webhook_ecdb2844.NewModule(),
 		gen_log_b06cba39.NewModule(),
 		gen_anyone_dbaa0cac.NewModule(),
 		gen_memory_8bd07d87.NewModule(),
 		gen_memory_cce73fbd.NewModule(),
 		gen_memory_2b4dbdcb.NewModule(),
+		gen_servers_56b3e6df.OptionsModule(),
+		gen_servers_56b3e6df.ProvideModule(),
 		gen_receiver_c3bdff5d.ProvideModule(),
 		gen_chain_00e5ee79.NewModule(),
 		gen_chain_00e5ee79.OptionsModule(),
