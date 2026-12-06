@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import logging
 import stat
@@ -17,12 +18,26 @@ from chat_agent.adapters.agent_sdk import SdkAgent
 from chat_agent.adapters.docs_index import DocsIndex
 from chat_agent.adapters.gitlab_issues import GitLabIssues
 from chat_agent.adapters.local import FixedPlugins, MemoryCredentials
+from chat_agent.domain.credential import CredentialKind, OAuthServer
 from chat_agent.domain.ports import AgentError, Answer, PluginError, Session
 from chat_agent.domain.webhook import Webhook
 from tests.conftest import DOCS
 from tests.test_webhook import FakeReplier
 
 AGENT_CLI = Path("/usr/local/bin/claude-agent")
+METRICS = CredentialKind(
+    name="metrics",
+    env="CHAT_AGENT_OAUTH_METRICS",
+    title="Metrics login",
+    steps=(),
+    sample="",
+    oauth=OAuthServer(
+        mcp_url="https://mcp.example.com/mcp",
+        authorize="https://mcp.example.com/authorize",
+        token="https://mcp.example.com/token",
+        register="https://mcp.example.com/register",
+    ),
+)
 
 
 def result(
@@ -536,3 +551,19 @@ async def test_chat_becomes_the_chat_mcp_of_the_question(tmp_path: Path) -> None
     options = fake.calls[0][1]
     assert mcp_server(options, "chat")["type"] == "sdk"
     assert "mcp__chat" in options.allowed_tools
+
+
+async def test_an_oauth_token_becomes_its_mcp_server_and_leaves_the_env(
+    tmp_path: Path,
+) -> None:
+    fake = FakeQuery(result())
+    command = dataclasses.replace(DOCS, tokens={"metrics": METRICS})
+    env = {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ana", "CHAT_AGENT_OAUTH_METRICS": "at-ana"}
+    await SdkAgent(FixedPlugins(tmp_path), AGENT_CLI, fake).ask(command, "q", env, "")
+    options = fake.calls[0][1]
+    assert mcp_server(options, "metrics") == {
+        "type": "http",
+        "url": "https://mcp.example.com/mcp",
+        "headers": {"Authorization": "Bearer at-ana"},
+    }
+    assert "at-ana" not in json.dumps(options.env)

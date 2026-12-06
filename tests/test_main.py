@@ -380,3 +380,38 @@ def test_bucket_turns_the_outbox_on_with_the_same_storage_session(
             storage_session_factory=lambda: "pod",
         )
     assert built == [("pod", "history", "docs")]
+
+
+OAUTH_TOKENS = {
+    "metrics": {
+        "oauth": {
+            "mcp_url": "https://mcp.example.com/mcp",
+            "authorize": "https://mcp.example.com/authorize",
+            "token": "https://mcp.example.com/token",
+            "register": "https://mcp.example.com/register",
+        }
+    }
+}
+
+
+def test_an_oauth_token_and_a_public_url_open_the_callback_in_both_modes(
+    tmp_path: Path,
+) -> None:
+    local = replace(
+        settings(tmp_path, local=True, tokens=OAUTH_TOKENS),
+        public_url="https://bot.example.com/",
+    )
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).get("/oauth/callback").status_code == 400
+    pubsub = replace(local, mode=Mode.PUBSUB, subscription="projects/p/subscriptions/s")
+    app = build_app(
+        pubsub, session_factory=lambda _: None, subscriber_client_factory=FakeClient
+    )
+    with TestClient(app) as http:
+        assert http.get("/oauth/callback").status_code == 400
+
+
+def test_without_a_public_url_there_is_no_oauth_callback(tmp_path: Path) -> None:
+    local = settings(tmp_path, local=True, tokens=OAUTH_TOKENS)
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).get("/oauth/callback").status_code == 404

@@ -204,6 +204,15 @@ class Credentials(Protocol):
         ...
 
 
+class Authorizer(Protocol):
+    """Makes the browser link with which a user grants an `oauth` credential."""
+
+    async def link(self, user: str, kind: str) -> str:
+        """Authorization link of the `kind` credential only `user` can complete;
+        raise `CredentialError`."""
+        ...
+
+
 class LoginError(Exception):
     """A pasted login code was not accepted; the message is said to the user."""
 

@@ -39,6 +39,7 @@ from chat_agent.adapters.local import (
     MemoryCredentials,
     MemoryOutbox,
 )
+from chat_agent.adapters.mcp_oauth import CALLBACK_PATH, McpOAuth, OAuthCredentials
 from chat_agent.adapters.pubsub_subscriber import (
     PubSubSubscriber,
     SubscriberClient,
@@ -102,13 +103,15 @@ def build_app(
     storage_session_factory: Callable[[], Any] = default_secrets_session,
     login_session_factory: Callable[[], Any] = requests.Session,
     docs_session_factory: Callable[[], Any] = requests.Session,
+    oauth_session_factory: Callable[[], Any] = requests.Session,
 ) -> FastAPI:
     """Local mode logs answers, skips auth and keeps tokens and subjects in memory;
     otherwise Chat API, users' tokens in Secret Manager and, with a history bucket,
     subjects in GCS.
 
     HTTP mode serves `POST /` with Google Chat auth; Pub/Sub mode pulls the events from
-    the subscription and serves only `GET /healthz`.
+    the subscription and serves only `GET /healthz`. With a public URL and `oauth`
+    tokens in the tenant, both also serve the OAuth callback of those MCP servers.
     """
     catalog = load_catalog(settings.tenant_file)
     tenant = catalog.single()
@@ -144,6 +147,9 @@ def build_app(
         chat_session = session_factory(settings.chat_service_account)
         replier = ChatApiReplier(chat_session, settings.chat_timeout)
         media = ChatApiMedia(chat_session, settings.chat_timeout)
+    oauth = _oauth(settings, tenant, oauth_session_factory, credentials)
+    if oauth is not None:
+        credentials = OAuthCredentials(credentials, oauth)
     plugins, plugins_lifespan = _plugins(
         settings, tenant, cli or cli_runner(settings.agent_cli)
     )
@@ -231,6 +237,7 @@ def build_app(
         logins=_logins(login_session_factory(), credentials, settings.chat_timeout),
         plugins=plugins,
         outbox=outbox,
+        authorizer=oauth,
     )
     base_url = settings.public_url or f"http://localhost:{settings.port}"
     service = WebhookService(bot, webhook, base_url.rstrip("/") + WEBHOOK_PATH)
@@ -245,6 +252,7 @@ def build_app(
             _chain(
                 plugins_lifespan, _indexing(index, plugins), _learned(learned), door
             ),
+            oauth,
         )
     else:
         app = create_app(
@@ -253,6 +261,7 @@ def build_app(
             replier,
             _chain(plugins_lifespan, _indexing(index, plugins), _learned(learned)),
             webhook,
+            oauth,
         )
     if learning is not None:
         app.mount(LEARNING_PATH, learning)
@@ -260,6 +269,30 @@ def build_app(
         app.mount(DOCS_PATH, docs)
     app.mount(CHAT_PATH, chat)
     return app
+
+
+def _oauth(
+    settings: Settings,
+    tenant: Command,
+    session_factory: Callable[[], Any],
+    credentials: Credentials,
+) -> McpOAuth | None:
+    """The OAuth login of the tenant's `oauth` tokens; none without them or without a
+    public URL, where the person's browser comes back to."""
+    servers = {
+        name: kind.oauth
+        for name, kind in tenant.tokens.items()
+        if kind.oauth is not None
+    }
+    if not servers or settings.public_url is None:
+        return None
+    return McpOAuth(
+        session_factory(),
+        credentials,
+        servers,
+        settings.public_url.rstrip("/") + CALLBACK_PATH,
+        settings.chat_timeout,
+    )
 
 
 def _indexing(index: DocsIndex | None, plugins: Plugins) -> Lifespan | None:

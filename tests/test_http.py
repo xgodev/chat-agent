@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chat_agent.adapters.google_token import InvalidToken
+from chat_agent.adapters.mcp_oauth import InvalidState
 from chat_agent.domain.event import ChatRequest
 from chat_agent.domain.ports import CredentialError
 from chat_agent.domain.service import Reply
@@ -14,7 +15,7 @@ from chat_agent.domain.webhook import (
     InvalidWebhookToken,
     UnknownRecipient,
 )
-from chat_agent.http import create_app
+from chat_agent.http import DONE, FAILED, create_app, create_health_app
 from tests.conftest import slash_event
 
 
@@ -250,3 +251,75 @@ def test_webhook_errors_have_their_status(error: Exception, status: int) -> None
 def test_no_webhook_route_without_webhook() -> None:
     response = client().post("/webhook", json={"to": "spaces/GGG", "text": "hi"})
     assert response.status_code == 404
+
+
+@dataclass
+class FakeOAuth:
+    error: Exception | None = None
+    calls: list[tuple[str, str]] = field(default_factory=list)
+
+    async def complete(self, code: str, state: str) -> tuple[str, str]:
+        self.calls.append((code, state))
+        if self.error is not None:
+            raise self.error
+        return "users/1", "metrics"
+
+
+def oauth_client(oauth: FakeOAuth) -> TestClient:
+    app = create_app(FakeService(), FakeVerifier(), FakeReplier(), oauth=oauth)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_oauth_callback_saves_the_login_and_says_so() -> None:
+    oauth = FakeOAuth()
+    response = oauth_client(oauth).get("/oauth/callback?code=c1&state=s1")
+    assert response.status_code == 200
+    assert DONE.format(kind="metrics") in response.text
+    assert oauth.calls == [("c1", "s1")]
+
+
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("error=access_denied&state=s1", "access_denied"),
+        ("state=s1", "incomplete authorization"),
+        ("code=c1", "incomplete authorization"),
+    ],
+)
+def test_oauth_callback_without_a_code_is_400(query: str, reason: str) -> None:
+    oauth = FakeOAuth()
+    response = oauth_client(oauth).get(f"/oauth/callback?{query}")
+    assert response.status_code == 400
+    assert FAILED.format(reason=reason) in response.text
+    assert oauth.calls == []
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (InvalidState("the link expired"), 400),
+        (CredentialError("metrics token endpoint: HTTP 503"), 502),
+    ],
+)
+def test_oauth_callback_failures_have_their_status(
+    error: Exception, status: int
+) -> None:
+    response = oauth_client(FakeOAuth(error)).get("/oauth/callback?code=c&state=s")
+    assert response.status_code == status
+    assert FAILED.format(reason=str(error)) in response.text
+
+
+def test_oauth_callback_escapes_the_reason() -> None:
+    response = oauth_client(FakeOAuth()).get("/oauth/callback?error=<b>x</b>")
+    assert "<b>" not in response.text
+    assert "&lt;b&gt;" in response.text
+
+
+def test_health_app_takes_the_oauth_callback() -> None:
+    app = create_health_app(oauth=FakeOAuth())
+    response = TestClient(app).get("/oauth/callback?code=c&state=s")
+    assert response.status_code == 200
+
+
+def test_no_oauth_callback_without_oauth() -> None:
+    assert client().get("/oauth/callback?code=c&state=s").status_code == 404

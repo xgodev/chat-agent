@@ -1,10 +1,11 @@
+import dataclasses
 import json
 from pathlib import Path
 
 import pytest
 
 from chat_agent.domain.command import AmbiguousCatalog, CommandCatalog, load_catalog
-from chat_agent.domain.credential import UnknownCredential
+from chat_agent.domain.credential import OAuthServer, UnknownCredential
 from tests.conftest import DOCS
 
 
@@ -235,11 +236,58 @@ def test_load_catalog_reads_the_tenant_tokens(tmp_path: Path) -> None:
     assert {"claude", "gemini", "xpto", "bare"} <= set(command.kinds())
 
 
+OAUTH = {
+    "mcp_url": "https://mcp.example.com/mcp",
+    "authorize": "https://mcp.example.com/authorize",
+    "token": "https://mcp.example.com/token",
+    "register": "https://mcp.example.com/register",
+}
+SERVER = OAuthServer(
+    mcp_url=OAUTH["mcp_url"],
+    authorize=OAUTH["authorize"],
+    token=OAUTH["token"],
+    register=OAUTH["register"],
+)
+
+
+def test_load_catalog_reads_an_oauth_token(tmp_path: Path) -> None:
+    full: dict[str, object] = {
+        **OAUTH,
+        "scope": "read",
+        "resource": "https://mcp.example.com",
+        "params": {"tenant": "acme"},
+    }
+    tokens = {
+        "my-metrics": {"oauth": OAUTH},
+        "full": {"env": "FULL_TOKEN", "oauth": full},
+    }
+    command = load_catalog(write_tenant(tmp_path, tokens=tokens)).single()
+    metrics = command.tokens["my-metrics"]
+    assert metrics.env == "CHAT_AGENT_OAUTH_MY_METRICS"
+    assert metrics.oauth == SERVER
+    assert command.tokens["full"].env == "FULL_TOKEN"
+    assert command.tokens["full"].oauth == dataclasses.replace(
+        SERVER,
+        scope="read",
+        resource="https://mcp.example.com",
+        params={"tenant": "acme"},
+    )
+
+
 @pytest.mark.parametrize(
     ("tokens", "problem"),
     [
         ({"xpto": {"env": "X", "url": "u"}}, "token xpto: unknown field: url"),
         ({"claude": {"env": "X"}}, "token claude: reserved name"),
+        ({"xpto": {"title": "X"}}, "token xpto: env is required"),
+        (
+            {"m": {"oauth": {**OAUTH, "port": 1}}},
+            "token m: unknown oauth field: port",
+        ),
+        (
+            {"m": {"oauth": {"mcp_url": "https://mcp.example.com/mcp"}}},
+            "token m: oauth needs authorize, register, token",
+        ),
     ],
 )
 def test_load_catalog_rejects_a_bad_token(
