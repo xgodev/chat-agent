@@ -110,10 +110,14 @@ that answers a question even when its words differ from the doc's.
 - The indexer is the same image started in indexer mode. It keeps the marketplace up to date,
   embeds the docs and answers `search_docs` over HTTP (MCP). The chat instances only get the
   indexer's URL in their config and hand the tool to the agent; they hold no model and no vectors.
-- One vector per section (title to the next title), made by an open embedding model
-  (voyage-4-nano, ONNX int8) running on the indexer's CPU: no cloud API, the docs never leave
-  the deployment.
-- The model and the vectors sit on the indexer's volume, the vectors by the hash of each
+- The RAG is optional: a company without it runs no indexer and its agent has no `search_docs`.
+- One vector per section (title to the next title). The embedding model sits behind one
+  interface (`Embedder`), chosen in the indexer's config: the open voyage-4-nano (ONNX int8) on
+  the indexer's CPU (no cloud API, the docs never leave the deployment), the Voyage API, Vertex
+  AI, or any other provider as a new adapter, never a change in the core. **Why:** (2026-12-06)
+  João: "o rag tem que ser opcional e podemos usar o voyage, vertex etc".
+- The vectors are kept per model: changing the model re-embeds everything.
+- The vectors (and a local model, when used) sit on the indexer's volume, by the hash of each
   section, so a restart or a new marketplace commit only embeds what is new.
 - A new marketplace commit is indexed on its own (checked every 60 s); until the first index is
   ready, the agent is told to grep the docs folder.
