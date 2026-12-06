@@ -2,13 +2,15 @@
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from chat_agent.domain.credential import (
     CredentialKind,
     OAuthServer,
+    TokenCheck,
+    TokenRefresh,
     UnknownCredential,
     builtins,
 )
@@ -37,9 +39,15 @@ FIELDS = frozenset(
 TENANT_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?")
 """The tenant name goes into secret and object names: lowercase, digits and inner `-`."""
 TOKEN_FIELDS = frozenset(
-    {"env", "title", "steps", "sample", "use", "email_env", "oauth"}
+    {"env", "title", "steps", "sample", "use", "email_env", "oauth", "check", "refresh"}
 )
 """Every field a token of `tokens` may hold; `env` is required unless `oauth`."""
+CHECK_FIELDS = frozenset({"required", "equals", "pattern", "message"})
+"""Every field of a token's `check`."""
+REFRESH_FIELDS = frozenset(
+    {"url", "body", "form", "answer", "margin", "on_save", "cookie", "bare"}
+)
+"""Every field of a token's `refresh`; `url` and `body` are required."""
 OAUTH_FIELDS = frozenset(
     {"mcp_url", "authorize", "token", "register", "scope", "resource", "params"}
 )
@@ -160,31 +168,104 @@ def load_catalog(path: Path) -> CommandCatalog:
 
 def _tokens(value: object) -> dict[str, CredentialKind]:
     """The `tokens` field: `{"<name>": {"env": "VAR", ...}}`."""
-    tokens: dict[str, CredentialKind] = {}
-    for name, entry in _mapping_of(value).items():
-        fields = _mapping_of(entry)
-        unknown = sorted(set(fields) - TOKEN_FIELDS)
-        if unknown:
-            raise ValueError(f"token {name}: unknown field: {', '.join(unknown)}")
-        if name in builtins():
-            raise ValueError(f"token {name}: reserved name")
-        oauth = _oauth(name, fields["oauth"]) if "oauth" in fields else None
-        env = fields.get("env")
-        if env is None and oauth is not None:
-            env = OAUTH_ENV.format(name=re.sub(r"\W", "_", name).upper())
-        if env is None:
-            raise ValueError(f"token {name}: env is required")
-        tokens[name] = CredentialKind(
-            name=name,
-            env=str(env),
-            title=str(fields.get("title", f"Token {name}")),
-            steps=_strings(fields.get("steps", [])),
-            sample=str(fields.get("sample", "")),
-            use=str(fields.get("use", "")),
-            email_env=str(fields.get("email_env", "")),
-            oauth=oauth,
-        )
-    return tokens
+    return {name: _token(name, entry) for name, entry in _mapping_of(value).items()}
+
+
+def _token(name: str, entry: object) -> CredentialKind:
+    """One entry of `tokens`."""
+    fields = _mapping_of(entry)
+    unknown = sorted(set(fields) - TOKEN_FIELDS)
+    if unknown:
+        raise ValueError(f"token {name}: unknown field: {', '.join(unknown)}")
+    if name in builtins():
+        raise ValueError(f"token {name}: reserved name")
+    oauth = _oauth(name, fields["oauth"]) if "oauth" in fields else None
+    refresh = _refresh(name, fields["refresh"]) if "refresh" in fields else None
+    if refresh is not None and oauth is not None:
+        raise ValueError(f"token {name}: oauth and refresh do not go together")
+    return CredentialKind(
+        name=name,
+        env=_env(name, fields.get("env"), oauth),
+        title=str(fields.get("title", f"Token {name}")),
+        steps=_strings(fields.get("steps", [])),
+        sample=str(fields.get("sample", "")),
+        use=str(fields.get("use", "")),
+        email_env=str(fields.get("email_env", "")),
+        oauth=oauth,
+        refresh=refresh,
+        check=_checker(name, _check(name, fields.get("check", {})), refresh),
+    )
+
+
+def _env(name: str, env: object, oauth: OAuthServer | None) -> str:
+    """A token's env var: required unless `oauth`, which has a default."""
+    if env is not None:
+        return str(env)
+    if oauth is None:
+        raise ValueError(f"token {name}: env is required")
+    return OAUTH_ENV.format(name=re.sub(r"\W", "_", name).upper())
+
+
+def _check(name: str, value: object) -> TokenCheck:
+    """A token's `check` field: what a pasted value must look like."""
+    fields = _mapping_of(value)
+    unknown = sorted(set(fields) - CHECK_FIELDS)
+    if unknown:
+        raise ValueError(f"token {name}: unknown check field: {', '.join(unknown)}")
+    pattern = str(fields.get("pattern", ""))
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        raise ValueError(f"token {name}: check pattern: {error}") from None
+    return TokenCheck(
+        required=_strings(fields.get("required", [])),
+        equals=_mapping(fields.get("equals", {})),
+        pattern=pattern,
+        message=str(fields.get("message", "")),
+    )
+
+
+def _refresh(name: str, value: object) -> TokenRefresh:
+    """A token's `refresh` field: how the bot renews a pasted login."""
+    fields = _mapping_of(value)
+    unknown = sorted(set(fields) - REFRESH_FIELDS)
+    if unknown:
+        raise ValueError(f"token {name}: unknown refresh field: {', '.join(unknown)}")
+    missing = sorted({"url", "body"} - set(fields))
+    if missing:
+        raise ValueError(f"token {name}: refresh needs {', '.join(missing)}")
+    bare = str(fields.get("bare", ""))
+    try:
+        re.compile(bare)
+    except re.error as error:
+        raise ValueError(f"token {name}: refresh bare: {error}") from None
+    return TokenRefresh(
+        url=str(fields["url"]),
+        body=_mapping_of(fields["body"]),
+        form=bool(fields.get("form", False)),
+        answer=str(fields.get("answer", "")),
+        margin=int(str(fields.get("margin", 300))),
+        on_save=bool(fields.get("on_save", True)),
+        cookie=str(fields.get("cookie", "")),
+        bare=bare,
+    )
+
+
+def _checker(
+    name: str, check: TokenCheck, refresh: TokenRefresh | None
+) -> Callable[[str], str | None]:
+    """Why a pasted value of the token `name` is not usable: a `refresh` token must
+    hold a login, then `check` applies."""
+
+    def problem(token: str) -> str | None:
+        if refresh is not None and refresh.parse(token) is None:
+            return (
+                check.message
+                or f"this is not a {name} login: paste what the steps copy."
+            )
+        return check.problem(token)
+
+    return problem
 
 
 def _oauth(name: str, value: object) -> OAuthServer:

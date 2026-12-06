@@ -113,6 +113,8 @@ the agent in the environment variable `env`.
 | `sample` | Start of a valid token, shown in the example `/token` line |
 | `use` | Tells the agent what the token allows |
 | `oauth` | The token is a per-user OAuth login to a remote MCP server, below. `env` is then optional (default `CHAT_AGENT_OAUTH_<NAME>`) |
+| `check` | What a pasted value must look like; otherwise the bot does not save it and says why, below |
+| `refresh` | The value is a login the bot keeps and renews with its refresh token, below. Not with `oauth` |
 
 `claude` and `gemini` are built in: they are the AI logins (see [usage](usage.md)).
 
@@ -126,6 +128,80 @@ Variables the agent session gives meaning to:
   `https://gitlab.com` and `https://bitbucket.org` that answers with that token.
 
 Any other `env` is just an environment variable that skills and tools can read.
+
+### Checking a pasted token
+
+`check` refuses a pasted value that cannot work, with the reason and the steps again.
+
+| `check` field | Meaning |
+|---|---|
+| `equals` | Object of field → value the pasted JSON must have |
+| `required` | Fields the pasted JSON must have, not empty |
+| `pattern` | Regex the whole pasted value (trimmed) must match |
+| `message` | The one answer for any problem (default: a generic reason) |
+
+`equals` or `required` make the value a JSON object. For example, the file that
+`gcloud auth application-default login` writes:
+
+```json
+"gcp": {
+  "env": "CHAT_AGENT_GCP_CREDENTIALS",
+  "check": {
+    "equals": {"type": "authorized_user"},
+    "required": ["client_id", "client_secret", "refresh_token"]
+  }
+}
+```
+
+### A pasted login the bot renews
+
+With `refresh`, the person pastes a login: a JSON object with `access_token` and, to be
+renewable, `refresh_token` and `expires_in` (seconds). It may be URL-encoded and may
+come as a cookie, `<cookie>=<value>`; or it is a bare access token matching `bare`, which
+works until it expires and is not renewed. The bot stores the whole login with its
+expiry and the agent gets only the access token in `env`.
+
+The bot renews the login `margin` seconds before it expires by POSTing `body` to `url`,
+each string `{refresh_token}` in it replaced by the refresh token, and stores the new
+login (a new refresh token included) after every renewal. The refresh token may be
+single use and the pasted login may be the person's own browser session, which renews it
+too; so the bot also renews it once right when it is saved (`on_save`) and keeps a
+refresh token nobody else has. Only one renewal per person and token runs at a time. A
+refused renewal (4xx) is logged with its status and the first 200 characters of the
+answer, never a token; the access token is used until it expires and then the person is
+asked to paste a new login. While the endpoint fails (5xx, no answer, no login in it),
+the saved token is kept.
+
+| `refresh` field | Meaning |
+|---|---|
+| `url` | Required. Renewal endpoint |
+| `body` | Required. Body of the renewal POST, with `{refresh_token}` where the token goes |
+| `form` | `true`: send `body` as a form, not JSON |
+| `answer` | Dot path of the new login in the answer (default: the whole answer). A string there is read as a JSON login |
+| `margin` | Seconds before expiry to renew (default 300) |
+| `on_save` | Renew once when saved (default `true`) |
+| `cookie` | Cookie name the pasted value may start with (`<cookie>=`) |
+| `bare` | Regex of a bare access token the person may paste instead |
+
+A pasted value that is no login is refused (the `check` `message`, when set, is the
+answer). For example, a portal whose renewal answers `{"jsonToken": "<login JSON>"}`:
+
+```json
+"portal": {
+  "env": "PORTAL_TOKEN",
+  "title": "Portal login",
+  "steps": ["Sign in to the portal and copy the value of the portal.token cookie."],
+  "sample": "portal.token=",
+  "refresh": {
+    "url": "https://portal.example.com/auth/refresh",
+    "body": {"refreshToken": "{refresh_token}"},
+    "answer": "jsonToken",
+    "margin": 3600,
+    "cookie": "portal.token",
+    "bare": "[A-Za-z0-9._-]{20,}"
+  }
+}
+```
 
 ### OAuth login to a remote MCP server
 

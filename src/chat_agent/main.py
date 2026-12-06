@@ -46,6 +46,7 @@ from chat_agent.adapters.pubsub_subscriber import (
     default_subscriber_client,
 )
 from chat_agent.adapters.secret_manager import default_secrets_session
+from chat_agent.adapters.token_refresh import RefreshCredentials
 from chat_agent.adapters.token_stores import TOKEN_STORES, TokenStore
 from chat_agent.config import TOKEN_STORE_ENV, ConfigError, Mode, Settings
 from chat_agent.domain.command import Command, load_catalog
@@ -102,6 +103,7 @@ def build_app(
     login_session_factory: Callable[[], Any] = requests.Session,
     docs_session_factory: Callable[[], Any] = requests.Session,
     oauth_session_factory: Callable[[], Any] = requests.Session,
+    refresh_session_factory: Callable[[], Any] = requests.Session,
 ) -> FastAPI:
     """Local mode logs answers, skips auth and keeps tokens and subjects in memory;
     otherwise Chat API, users' tokens in the store `CHAT_AGENT_TOKEN_STORE` names and,
@@ -140,6 +142,9 @@ def build_app(
         chat_session = session_factory(settings.chat_service_account)
         replier = ChatApiReplier(chat_session, settings.chat_timeout)
         media = ChatApiMedia(chat_session, settings.chat_timeout)
+    credentials = _renewing(
+        credentials, tenant, refresh_session_factory, settings.chat_timeout
+    )
     oauth = _oauth(settings, tenant, oauth_session_factory, credentials)
     if oauth is not None:
         credentials = OAuthCredentials(credentials, oauth)
@@ -262,6 +267,23 @@ def build_app(
         app.mount(DOCS_PATH, docs)
     app.mount(CHAT_PATH, chat)
     return app
+
+
+def _renewing(
+    credentials: Credentials,
+    tenant: Command,
+    session_factory: Callable[[], Any],
+    timeout: float,
+) -> Credentials:
+    """`credentials` that also renew the tenant's `refresh` tokens, if it has any."""
+    renewed = {
+        name: kind.refresh
+        for name, kind in tenant.tokens.items()
+        if kind.refresh is not None
+    }
+    if not renewed:
+        return credentials
+    return RefreshCredentials(credentials, session_factory(), renewed, timeout)
 
 
 def _oauth(
