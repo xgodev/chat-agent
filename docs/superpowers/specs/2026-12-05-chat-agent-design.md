@@ -97,6 +97,23 @@ Adding a token (say `xpto`) is one line of config, no code change; the user then
   name tokens; an unknown name refuses the start.
 - Company-wide secrets (set once by the operator, never typed in the chat) are a later step.
 
+## Docs search (RAG) per company
+
+The company's docs are markdown files in its own marketplace, in the folder named by the tenant
+config (`docs_path`). The agent searches them with the `search_docs` tool, which finds the file
+that answers a question even when its words differ from the doc's.
+
+- One vector per section (title to the next title), made by an open embedding model
+  (voyage-4-nano, ONNX int8) running on the bot's CPU: no cloud API, the docs never leave the
+  deployment.
+- The model folder is set by the operator (`CHAT_AGENT_DOCS_MODEL_DIR`); the vectors are kept
+  there by the hash of each section, so a restart or a new marketplace commit only embeds what
+  is new.
+- A new marketplace commit is indexed on its own (checked every 60 s); until the first index is
+  ready, the agent is told to grep the docs folder.
+- No `docs_path` or no model folder: no `search_docs`. Nothing in the core knows a company's docs.
+- In SaaS, the index is per tenant, like every other storage.
+
 ## Generalizations needed when moving the code
 
 - Single hard-coded command entry → one tenant config per company.
