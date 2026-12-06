@@ -1,6 +1,6 @@
 # Web channel and chat front — design
 
-Status: draft, awaiting João's approval (2026-12-06).
+Status: approved by João (2026-12-06): REST + WebSocket now, no gRPC for now, authentication in any form.
 
 ## Intent
 
