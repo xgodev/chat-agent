@@ -21,6 +21,8 @@ adapters are picked by `CHAT_AGENT_AUTH`, like the token stores by `CHAT_AGENT_T
 plain HTML/JS/CSS embedded with `embed` (no build step); `go test -race`, `go vet`,
 `golangci-lint`.
 
+**Logins and WebSocket come from boost** (xgodev/boost#319, João 2026-12-06: the feature goes in boost): Tasks 1-5 below are built there as echo plugins; here they become config of those plugins plus reading the identity from the context.
+
 **Depends on:** the Go core of #8 (`ChatRequest`, the bot service, the `Replier`/`Media` ports,
 config). Tasks 1-5 (logins) and 8 (page) need none of it and may start first; 6, 7 and 9 start
 once the core is on `main`. Package paths below follow `internal/<area>`; adapt them to the
