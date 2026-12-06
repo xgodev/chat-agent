@@ -334,7 +334,7 @@ async def test_search_docs_errors_and_nothing_found(tmp_path: Path) -> None:
     (tmp_path / "empty" / DOCS).mkdir(parents=True)
     await index.update(tmp_path / "empty")
     empty = await call(index, {"question": "x"})
-    assert empty["content"][0]["text"] == "Nada encontrado."
+    assert empty["content"][0]["text"] == "Nothing found."
     await index.update(marketplace(tmp_path / "new"))
     model.down = True
     failed = await call(index, {"question": "x"})
@@ -352,7 +352,7 @@ def test_vectors_are_kept_normalized(tmp_path: Path) -> None:
     import sqlite3
 
     with sqlite3.connect(tmp_path / CACHE) as db:
-        blobs = [row[0] for row in db.execute("select vetor from vetores")]
+        blobs = [row[0] for row in db.execute("select vector from vectors")]
     db.close()
     norms = [float(np.linalg.norm(np.frombuffer(b, np.float32))) for b in blobs]
     assert norms == pytest.approx([1.0] * len(blobs))

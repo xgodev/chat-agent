@@ -1,0 +1,164 @@
+# Install
+
+chat-agent runs as one container: a FastAPI server that receives Google Chat events and
+starts one agent CLI process (Claude or Gemini) per question. This page covers the image,
+the Google Cloud resources, the Google Chat app and the Kubernetes pod.
+
+## 1. Build the image
+
+```bash
+docker build -t chat-agent .
+```
+
+The image holds the bot (Python 3.12, `/app/.venv`) and everything the agent may run:
+Claude Agent SDK (with its bundled Claude CLI), Gemini CLI 0.71.1, Playwright MCP 0.0.86 on
+`chromium-headless-shell`, git, Node/npm, Java 21 and Maven, Go and golangci-lint, helm,
+kubectl, gcloud with `gke-gcloud-auth-plugin`, ripgrep, jq, Graphviz, and matplotlib,
+openpyxl and python-docx on the system Python.
+
+Defaults set by the image:
+
+| Variable | Value |
+|---|---|
+| `CHAT_AGENT_TENANT_FILE` | `/etc/chat-agent/tenant.json` |
+| `CHAT_AGENT_AGENT_CLI` | `/usr/local/bin/claude-agent` |
+| `CHAT_AGENT_BROWSER_MCP` | `/usr/local/bin/browser-mcp` |
+| `PORT` | `8080` |
+
+The entrypoint is `tini`, which reaps the processes each question leaves behind, and the
+command is `/app/.venv/bin/chat-agent`. The container runs as user `bot` (uid 1000).
+
+### Two users
+
+- `bot` (uid 1000) runs the server and holds the pod's cloud identity.
+- `agent` (uid 1001) runs the CLI of each question. `/usr/local/bin/claude-agent` switches
+  to it with a `setpriv` that only the `bot` group may run, clears the groups and drops
+  every capability, so the agent never becomes `bot` again. Its `HOME` is
+  `CHAT_AGENT_AGENT_HOME` (default `/home/agent`); keep it on a volume and the plugins
+  installed there survive a restart.
+
+The agent must not reach the metadata server, or it would get the pod's token. The pod
+does that with an iptables rule (see the pod below). The bot also removes its own
+`CHAT_AGENT_*` settings (the marketplace token among them) from the agent's environment.
+
+## 2. Google Cloud resources
+
+The bot uses the runtime's default credentials (Workload Identity on GKE). Give that
+account:
+
+| Resource | Setting | What the account needs |
+|---|---|---|
+| Secret Manager in one project | `CHAT_AGENT_TOKEN_PROJECT` | Create secrets, add versions and read them (each user token is a secret) |
+| A GCS bucket (optional) | `CHAT_AGENT_HISTORY_BUCKET` | Read, write and delete objects |
+| A service account that signs links (optional) | `CHAT_AGENT_IMAGE_SIGNER` | The pod account may call its `signBlob` (Service Account Token Creator); it reads the bucket |
+| The Chat app's service account (optional) | `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | The pod account may impersonate it (Service Account Token Creator) |
+| A Pub/Sub subscription (Pub/Sub mode) | `CHAT_AGENT_SUBSCRIPTION` | Subscriber on it |
+
+What the bot stores:
+
+- Secrets `chat-agent-<tenant>-user-<kind>-<hash>`, labels `app=chat-agent` and
+  `tenant=<tenant>`, where `<hash>` is the first 32 hex digits of the sha256 of the
+  user's email. They hold the users' tokens, AI choice, model choice, webhook tokens and
+  the DM space of each person.
+- Objects in the bucket, all under `<tenant>/`:
+  - `<tenant>/<sha256(email)>/<subject>.jsonl`: the conversation of a subject.
+  - `<tenant>/<sha256(email)>/images/<id>.png` and `.../files/<id>/<name>`: what an answer
+    produced. The links are V4 signed URLs valid for 7 days, so a lifecycle rule may delete
+    these objects after 7 days.
+  - `<tenant>/outbox/<space>.json`: what the bot posted outside an answer, read by the
+    next question in that chat.
+
+Without a bucket nothing is remembered between questions and answers carry no images or
+files. Without `CHAT_AGENT_IMAGE_SIGNER`, the links are signed by
+`CHAT_AGENT_CHAT_SERVICE_ACCOUNT`; with neither, there are no images or files.
+
+The tenant name prefixes every secret and object, so several tenants may share one
+project and one bucket.
+
+## 3. The Google Chat app
+
+In the Google Cloud console, Google Chat API > Configuration:
+
+1. App name, avatar URL `https://<public host>/bot.png` (the bot serves it), description.
+2. Turn on "Receive 1:1 messages" and "Join spaces and group conversations".
+3. Connection settings, one of:
+   - **HTTP endpoint URL**: `https://<public host>/`. Set `CHAT_AGENT_AUDIENCE` to that
+     same URL: the bot checks that each request carries a Google Chat ID token
+     (issuer `chat@system.gserviceaccount.com`) for that audience, and answers 401
+     otherwise.
+   - **Cloud Pub/Sub**: a topic Chat publishes to and a subscription on it. Set
+     `CHAT_AGENT_MODE=pubsub` and `CHAT_AGENT_SUBSCRIPTION=projects/<project>/subscriptions/<name>`.
+     The bot pulls the events and needs no public endpoint; it then serves only
+     `GET /healthz`.
+4. Slash commands (optional): `/token`, `/ia`, `/model`, `/new`, `/sync`, `/webhook`. The
+   bot also takes them typed as plain text starting with `/`, so registering them only
+   adds them to Chat's menu.
+
+The bot posts with the `chat.bot` scope. That scope only works for a service account of
+the Chat app's project: when the pod runs in another project, set
+`CHAT_AGENT_CHAT_SERVICE_ACCOUNT` to a service account of the app's project and let the
+pod account impersonate it.
+
+## 4. The pod
+
+Example for Kubernetes. Replace the image, the names and the secret values.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: chat-agent}
+  template:
+    metadata:
+      labels: {app: chat-agent}
+    spec:
+      serviceAccountName: chat-agent
+      initContainers:
+        # Refuse the metadata server to the agent user (uid 1001).
+        - name: block-metadata
+          image: chat-agent
+          securityContext:
+            runAsUser: 0
+            capabilities: {add: [NET_ADMIN]}
+          command: [iptables, -A, OUTPUT, -m, owner, --uid-owner, "1001",
+                    -d, 169.254.0.0/16, -j, REJECT]
+      containers:
+        - name: chat-agent
+          image: chat-agent
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: CHAT_AGENT_MARKETPLACE_URL, value: https://github.com/acme/marketplace.git}
+            - {name: CHAT_AGENT_AUDIENCE, value: https://chat-agent.acme.example/}
+            - {name: CHAT_AGENT_TOKEN_PROJECT, value: acme-chat-agent}
+            - {name: CHAT_AGENT_HISTORY_BUCKET, value: acme-chat-agent-history}
+            - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
+            - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
+          volumeMounts:
+            - {name: tenant, mountPath: /etc/chat-agent}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: tenant
+          configMap: {name: chat-agent-tenant}   # holds tenant.json
+        - name: data
+          emptyDir: {}
+```
+
+Notes:
+
+- At startup the bot clones the marketplace before it serves; the plugins the marketplace
+  depends on are installed afterwards, in the background, so the liveness probe is not
+  held.
+- Each question is a CLI process; `CHAT_AGENT_MAX_CONCURRENT` (default 4) caps how many run
+  at once. Size the pod's CPU and memory for that many CLIs plus a headless Chromium each.
+- `CHAT_AGENT_DOCS_MODEL_DIR` should be on a volume that survives restarts: the embedding
+  model is downloaded there once and the vectors are kept there, so a restart only embeds
+  what changed.
+- In HTTP mode the endpoint must be reachable by Google Chat over https.
+
+Next: [configuration](configuration.md), then [usage](usage.md).

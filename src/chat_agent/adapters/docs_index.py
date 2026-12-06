@@ -4,7 +4,7 @@ differ from the doc's.
 The docs are the markdown files under the tenant's `docs_path` in the marketplace.
 Each section of them (title to the next title) becomes a vector of
 voyage-4-nano, an open model that runs in the pod's CPU (ONNX, int8): no cloud API.
-The vectors are kept by the hash of the section's text in `vetores.db`, next to the
+The vectors are kept by the hash of the section's text in `vectors.db`, next to the
 model, saved as they are made: a restart or a new commit embeds only what is missing.
 The search embeds the question and ranks the sections by dot product, one per file.
 """
@@ -34,7 +34,7 @@ from chat_agent.domain.ports import PluginError
 
 logger = logging.getLogger(__name__)
 
-CACHE = "vetores.db"
+CACHE = "vectors.db"
 SERVER = "docs"
 REPO = "onnx-community/voyage-4-nano-ONNX"
 REVISION = "fb6f32cceb63b6eac92e1fdc08e00d03c41cdf5a"
@@ -294,12 +294,12 @@ class DocsIndex:
         self._cache.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self._cache) as db:
             db.execute(
-                "create table if not exists vetores (hash text primary key, vetor blob)"
+                "create table if not exists vectors (hash text primary key, vector blob)"
             )
             known: dict[str, Vector] = {}
             for section in found:
                 row = db.execute(
-                    "select vetor from vetores where hash = ?", (section.digest,)
+                    "select vector from vectors where hash = ?", (section.digest,)
                 ).fetchone()
                 if row is not None:
                     known[section.digest] = np.frombuffer(row[0], dtype=np.float32)
@@ -315,7 +315,7 @@ class DocsIndex:
                 for section, vector in zip(batch, vectors, strict=True):
                     known[section.digest] = _normal(np.asarray(vector, np.float32))
                 db.executemany(
-                    "insert or replace into vetores values (?, ?)",
+                    "insert or replace into vectors values (?, ?)",
                     ((s.digest, known[s.digest].tobytes()) for s in batch),
                 )
                 db.commit()
@@ -381,7 +381,7 @@ def docs_tools(index: DocsIndex) -> list[SdkMcpTool[Any]]:
             return _text(str(error), error=True)
         return _text(
             "\n\n".join(f"{hit.path}\n{hit.trail}\n{hit.snippet}" for hit in hits)
-            or "Nada encontrado."
+            or "Nothing found."
         )
 
     return [search]

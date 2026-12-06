@@ -1,0 +1,192 @@
+# Configuration
+
+Two places: environment variables (how this install runs) and `tenant.json` (what makes
+it one company's agent). Nothing customer-specific lives in the code or the image.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CHAT_AGENT_MARKETPLACE_URL` | — | Git URL of the marketplace. Required unless `CHAT_AGENT_MARKETPLACE_ROOT` |
+| `CHAT_AGENT_MARKETPLACE_REF` | `main` | Branch to follow |
+| `CHAT_AGENT_PLUGIN_TOKEN` | — | Read token of a private marketplace |
+| `CHAT_AGENT_PLUGIN_DIR` | `/tmp/marketplace` | Where the clones live |
+| `CHAT_AGENT_PLUGIN_REFRESH_MINUTES` | `5` | How often to look for a new commit |
+| `CHAT_AGENT_MARKETPLACE_ROOT` | — | A fixed local checkout instead of a clone; wins over the URL |
+| `CHAT_AGENT_TENANT_FILE` | `tenant.json` (image: `/etc/chat-agent/tenant.json`) | The tenant config |
+| `CHAT_AGENT_LOCAL` | — | `1`: replies go to the log, no Chat auth, tokens and subjects in memory |
+| `CHAT_AGENT_MODE` | `http` | `http` or `pubsub` |
+| `CHAT_AGENT_AUDIENCE` | — | The URL Chat calls, checked in its token. Required in HTTP mode outside local mode |
+| `CHAT_AGENT_SUBSCRIPTION` | — | `projects/<p>/subscriptions/<s>` of the Chat events. Required in Pub/Sub mode |
+| `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out |
+| `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | — | Service account of the Chat app's project the pod impersonates to post |
+| `CHAT_AGENT_CHAT_TIMEOUT` | `10` | Seconds of each call to the Chat and cloud APIs |
+| `CHAT_AGENT_TOKEN_PROJECT` | — | Project of the Secret Manager that keeps the user tokens. Required outside local mode |
+| `CHAT_AGENT_HISTORY_BUCKET` | — | Bucket of conversations, images, files and outbox |
+| `CHAT_AGENT_IMAGE_SIGNER` | the Chat service account | Service account that signs the image and file links |
+| `CHAT_AGENT_MAX_CONCURRENT` | `4` | Questions answered at once; the others wait |
+| `CHAT_AGENT_QUESTION_TIMEOUT` | `120` | Seconds a question may run, counted from when it starts |
+| `CHAT_AGENT_AGENT_CLI` | `chat-agent-session` next to the Python (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question |
+| `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`) |
+| `CHAT_AGENT_BROWSER_MCP` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; unset: no browser |
+| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Folder of the `search_docs` model and vectors; unset: no `search_docs` |
+| `CHAT_AGENT_DOCS_THREADS` | `1` | CPU threads of that model |
+| `CHAT_AGENT_ISSUE_TOKEN` | — | GitLab token that opens learning items; unset: the agent cannot learn |
+| `CHAT_AGENT_GITLAB_URL` | `https://gitlab.com` | GitLab host of the learning queue |
+| `CHAT_AGENT_LEARNING_NOTIFY` | — | Comma-separated emails told in Chat about each new learning item |
+| `PORT` | `8080` | HTTP port |
+
+## tenant.json
+
+One file, one top key: the tenant name. Example with every field:
+
+```json
+{
+  "acme": {
+    "models": {"claude": "sonnet", "gemini": "flash"},
+    "tools": ["Skill", "Read", "Grep", "Glob", "Bash", "WebFetch"],
+    "max_turns": 40,
+    "system_prompt": "You answer the people of Acme.",
+    "credentials": ["claude"],
+    "optional_credentials": ["tracker", "gcp", "gitlab"],
+    "instructions": ".chat-agent/instructions.md",
+    "allowed_sites": ["*.acme.example"],
+    "gemini_project": "acme-gemini",
+    "dependency_marketplaces": {"claude-plugins-official": "anthropics/claude-plugins-official"},
+    "whole_marketplaces": [],
+    "issues_project": "acme/learning",
+    "docs_path": "docs",
+    "tokens": {
+      "tracker": {
+        "env": "TRACKER_TOKEN",
+        "email_env": "TRACKER_EMAIL",
+        "title": "Tracker token",
+        "steps": ["Open the tracker, Settings > Tokens, and create a read token."],
+        "sample": "trk_",
+        "use": "Read the person's tickets in the tracker."
+      },
+      "gitlab": {"env": "GITLAB_TOKEN", "title": "GitLab token", "sample": "glpat-"},
+      "gcp": {"env": "CHAT_AGENT_GCP_CREDENTIALS", "title": "Google Cloud login", "sample": "{"}
+    }
+  }
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| top key | yes | Tenant name: 1-40 characters of `a-z`, `0-9` and inner `-`. Prefixes every secret and object |
+| `models` | yes | Default model of each AI: Claude `opus`, `sonnet` or `haiku`; Gemini `pro`, `flash` or `flash-lite` |
+| `tools` | yes | The closed list of agent tools. `Skill` is needed to load skills. The bot's MCP tools (browser, `search_docs`, learning, `send_message`) are added by the bot |
+| `max_turns` | yes | Agent turns per question |
+| `system_prompt` | yes | The agent's system prompt |
+| `credentials` | yes | Kinds a person must save before any answer, usually `claude` (and/or `gemini`) |
+| `optional_credentials` | no | Kinds used when saved; the agent asks for one only when a question needs it |
+| `instructions` | no | The agent's instructions file, relative to the marketplace root (default `.chat-agent/instructions.md`) |
+| `allowed_sites` | no | Sites the browser may always open (Playwright globs; a host without scheme means `*://host/**`) |
+| `gemini_project` | no | Google Cloud project of the Gemini login; unset: each user's own |
+| `dependency_marketplaces` | no | Marketplace name → what `claude plugin marketplace add` takes (`owner/repo` on GitHub) |
+| `whole_marketplaces` | no | Of those, the ones whose every plugin is installed |
+| `issues_project` | no | GitLab project (`group/project`) of the learning queue |
+| `docs_path` | no | Marketplace folder indexed by `search_docs` |
+| `tokens` | no | The user tokens of this company, below |
+
+Exactly one tenant per file, and only the fields above: the bot refuses to start otherwise.
+
+### User tokens
+
+Each entry `<name>` of `tokens` adds the chat command `/token <name> <value>` and reaches
+the agent in the environment variable `env`.
+
+| Token field | Meaning |
+|---|---|
+| `env` | Required. Environment variable the agent gets the token in |
+| `email_env` | Also pass the person's email in this variable (APIs whose basic auth is email + token) |
+| `title` | Shown to the person (default `Token <name>`) |
+| `steps` | Numbered steps shown to the person to make the token |
+| `sample` | Start of a valid token, shown in the example `/token` line |
+| `use` | Tells the agent what the token allows |
+
+`claude` and `gemini` are built in: they are the AI logins (see [usage](usage.md)).
+
+Variables the agent session gives meaning to:
+
+- `CHAT_AGENT_GCP_CREDENTIALS`: the JSON that `gcloud auth application-default login`
+  writes. The session writes it to a file of its own and points
+  `GOOGLE_APPLICATION_CREDENTIALS`, gcloud (own config dir) and kubectl (own kubeconfig,
+  `gke-gcloud-auth-plugin` with application default credentials) at it.
+- `GITLAB_TOKEN` and `BITBUCKET_TOKEN`: git gets a credential helper for
+  `https://gitlab.com` and `https://bitbucket.org` that answers with that token.
+
+Any other `env` is just an environment variable that skills and tools can read.
+
+## The marketplace
+
+A git repository of Claude Code plugins, on any git host. The bot follows one branch
+(`CHAT_AGENT_MARKETPLACE_REF`) with `git ls-remote` every
+`CHAT_AGENT_PLUGIN_REFRESH_MINUTES` and clones each new commit (`--depth 1`) into its own
+folder under `CHAT_AGENT_PLUGIN_DIR`, keeping only the current and the previous commit: a
+question already running keeps reading its folder. `/sync` in the chat refreshes at once.
+
+A private repository takes `CHAT_AGENT_PLUGIN_TOKEN`. It goes to git as the header
+`Authorization: Basic base64(x-access-token:<token>)`, set through git's environment, never
+in the URL, a command line, the folder or the logs. GitHub and GitLab accept a token that
+way.
+
+Layout:
+
+```
+.claude-plugin/marketplace.json     {"name": "acme", "plugins": [{"source": "./plugins/team"}]}
+plugins/team/.claude-plugin/plugin.json
+plugins/team/skills/<skill>/SKILL.md
+.chat-agent/instructions.md         the agent's instructions (field `instructions`)
+docs/                               the company docs (field `docs_path`)
+```
+
+A plugin's `plugin.json` may declare plugins of other marketplaces it needs:
+
+```json
+{"dependencies": [{"name": "superpowers", "marketplace": "claude-plugins-official"}]}
+```
+
+On each refresh the bot installs (user scope, in the agent's `HOME`) and updates every
+declared dependency, adding its marketplace from `dependency_marketplaces`. A failure
+there is logged and the plugins already installed stay.
+
+### Instructions
+
+The file at `instructions` is copied into each question's folder as `CLAUDE.md` (Claude)
+or `GEMINI.md` (Gemini). Without a readable file there, the agent uses the instructions
+shipped with the bot (`src/chat_agent/agent_claude.md`).
+
+### Browser
+
+With `CHAT_AGENT_BROWSER_MCP` set, each question gets a headless Chromium (in-memory
+profile, nothing kept between questions). It may only open `allowed_sites` plus the origin
+of every URL written in the marketplace plugins' text files.
+
+## Docs search (`search_docs`)
+
+Set `CHAT_AGENT_DOCS_MODEL_DIR` and the tenant's `docs_path`. The bot then indexes every
+markdown file under `docs_path`, one vector per section (title to next title), with
+voyage-4-nano (ONNX, int8) running on the pod's CPU: no cloud API.
+
+- The model files are downloaded once from Hugging Face (`onnx-community/voyage-4-nano-ONNX`,
+  a pinned revision) into the folder; a `.ready` file marks the download done.
+- The vectors are kept in `vectors.db` in the same folder, by the hash of each section:
+  a restart or a new commit only embeds what is new.
+- The bot looks for a new marketplace commit to index every 60 seconds; until the first
+  index is built, `search_docs` tells the agent to grep the docs folder instead.
+- The agent calls `search_docs` with a question and gets each matching file's path,
+  section titles and a snippet, one hit per file.
+
+## Learning queue
+
+Set `CHAT_AGENT_ISSUE_TOKEN` (a GitLab token that may open and comment issues) and the
+tenant's `issues_project`. The agent then gets two tools: `search` (looks for an open or
+closed item that already covers a request) and `record` (opens an item, or adds to one).
+
+- Each new item is told in Chat to the people in `CHAT_AGENT_LEARNING_NOTIFY`.
+- Every 5 minutes the bot looks for items closed since the last look and tells, in Chat,
+  the person who asked for each one.
+
+The GitLab host is `CHAT_AGENT_GITLAB_URL`.
