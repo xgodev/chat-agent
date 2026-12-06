@@ -1,0 +1,47 @@
+[project]
+name = "chat-agent"
+version = "0.1.0"
+description = "AI agent in the company chat, with the company's skill marketplace"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk",
+    "fastapi",
+    "google-auth[requests]",
+    "google-cloud-pubsub>=2.44.0",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "requests>=2.34.2",
+    "tokenizers>=0.23.3",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "mypy",
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "ruff",
+]
+
+[project.scripts]
+chat-agent = "chat_agent.main:run"
+chat-agent-session = "chat_agent.agent_session:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "--cov=chat_agent --cov-report=term-missing --cov-fail-under=100"
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chat_agent"]

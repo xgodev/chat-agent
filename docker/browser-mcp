@@ -1,0 +1,7 @@
+#!/bin/sh
+# Browser MCP of each question (CHAT_AGENT_BROWSER_MCP): Playwright with the apt Chromium,
+# headless and with the profile only in memory (nothing stays between questions). Runs as
+# the agent, a child of the CLI. --no-sandbox: the pod gives the agent no user namespace,
+# and without it Chromium does not open.
+exec playwright-mcp --headless --isolated --browser chromium \
+    --executable-path /usr/bin/chromium-headless-shell --no-sandbox "$@"

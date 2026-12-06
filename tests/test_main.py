@@ -1,0 +1,380 @@
+import asyncio
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+import requests
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from chat_agent.adapters.cli_plugins import CliPlugins
+from chat_agent.adapters.git_marketplace import GitMarketplace
+from chat_agent.config import ConfigError, Mode, PluginSource, Settings
+from chat_agent.main import _keep_fresh, _learned, build_app
+from tests.conftest import plain_event, slash_event
+from tests.test_cli_plugins import FakeCli
+from tests.test_git_marketplace import Remote, marketplace_files
+from tests.test_pubsub_subscriber import FakeClient
+
+
+def settings(
+    tmp_path: Path,
+    local: bool,
+    source: PluginSource | None = None,
+    **tenant_fields: object,
+) -> Settings:
+    tenant = tmp_path / "tenant.json"
+    fields = {
+        "models": {"claude": "m", "gemini": "f"},
+        "tools": ["Read"],
+        "max_turns": 1,
+        "system_prompt": "s",
+        "credentials": ["claude"],
+        **tenant_fields,
+    }
+    tenant.write_text(json.dumps({"docs": fields}), encoding="utf-8")
+    return Settings(
+        marketplace_root=None if source else tmp_path,
+        plugin_source=source,
+        tenant_file=tenant,
+        audience=None if local else "https://bot.example.com/",
+        local=local,
+        port=8080,
+        chat_timeout=1.0,
+        chat_service_account="bot@app.iam.gserviceaccount.com",
+        token_project=None if local else "projeto-tokens",
+    )
+
+
+def test_local_app_answers_free_text_without_google_token(tmp_path: Path) -> None:
+    app = build_app(settings(tmp_path, local=True), session_factory=lambda _: None)
+    response = TestClient(app).post("/", json=plain_event("what is billing?"))
+    assert response.json()["text"].startswith("Hi! I answer with your own account")
+
+
+def test_production_app_requires_google_token(tmp_path: Path) -> None:
+    sessions: list[str | None] = []
+    secrets: list[str] = []
+    app = build_app(
+        settings(tmp_path, local=False),
+        session_factory=sessions.append,
+        secrets_session_factory=lambda: secrets.append("pod"),
+    )
+    assert sessions == ["bot@app.iam.gserviceaccount.com"]
+    assert secrets == ["pod"]
+    assert TestClient(app).post("/", json=slash_event()).status_code == 401
+
+
+def test_downloaded_plugin_loads_before_serving_and_dependencies_after(
+    tmp_path: Path,
+) -> None:
+    remote = Remote(tmp_path)
+    commit = remote.push_files(marketplace_files("v1"))
+    source = PluginSource(
+        url=remote.url,
+        ref="feature/x",
+        token=None,
+        directory=tmp_path / "plugin",
+        refresh_minutes=60,
+    )
+    cli = FakeCli()
+    tenant = settings(
+        tmp_path,
+        local=True,
+        source=source,
+        dependency_marketplaces={
+            "claude-plugins-official": "anthropics/claude-plugins-official"
+        },
+    )
+    app = build_app(tenant, cli=cli)
+    assert not (tmp_path / "plugin").exists()
+    with TestClient(app) as client:
+        assert (tmp_path / "plugin" / commit / "plugins/docs/SKILL.md").exists()
+        assert client.get("/healthz").status_code == 200
+        deadline = time.monotonic() + 5
+        while not installed(cli) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert installed(cli) == ["superpowers@claude-plugins-official"]
+
+
+def installed(cli: FakeCli) -> list[str]:
+    return [args[2] for args in cli.calls if args[1] == "install"]
+
+
+async def test_a_failed_first_refresh_is_logged_and_the_loop_goes_on(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugins = CliPlugins(
+        GitMarketplace(tmp_path, (tmp_path / "missing").as_uri(), "main"),
+        {},
+        FakeCli(),
+    )
+    task = asyncio.create_task(_keep_fresh(plugins, 3600))
+    deadline = time.monotonic() + 5
+    while "marketplace refresh failed" not in caplog.text:
+        assert time.monotonic() < deadline
+        await asyncio.sleep(0.01)
+    assert not task.done()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+def test_no_plugin_source_is_a_config_error(tmp_path: Path) -> None:
+    broken = Settings(
+        marketplace_root=None,
+        plugin_source=None,
+        tenant_file=settings(tmp_path, local=True).tenant_file,
+        audience=None,
+        local=True,
+        port=8080,
+        chat_timeout=1.0,
+    )
+    with pytest.raises(ConfigError, match="no marketplace source"):
+        build_app(broken)
+
+
+def test_production_without_token_project_is_a_config_error(tmp_path: Path) -> None:
+    broken = replace(settings(tmp_path, local=False), token_project=None)
+    with pytest.raises(ConfigError, match="no token project"):
+        build_app(broken, session_factory=lambda _: None)
+
+
+def test_pubsub_mode_pulls_events_and_has_no_http_door(tmp_path: Path) -> None:
+    client = FakeClient()
+    pubsub = replace(
+        settings(tmp_path, local=False),
+        mode=Mode.PUBSUB,
+        audience=None,
+        subscription="projects/p/subscriptions/s",
+    )
+    app = build_app(
+        pubsub,
+        session_factory=lambda _: None,
+        secrets_session_factory=lambda: None,
+        subscriber_client_factory=lambda: client,
+    )
+    with TestClient(app) as http:
+        assert client.subscriptions == ["projects/p/subscriptions/s"]
+        assert http.get("/healthz").status_code == 200
+        assert http.post("/", json=plain_event()).status_code == 404
+    assert client.future.cancelled
+
+
+def test_pubsub_mode_also_loads_the_downloaded_plugin(tmp_path: Path) -> None:
+    remote = Remote(tmp_path)
+    commit = remote.push_files(marketplace_files("v1"))
+    source = PluginSource(
+        url=remote.url,
+        ref="feature/x",
+        token=None,
+        directory=tmp_path / "plugin",
+        refresh_minutes=60,
+    )
+    client = FakeClient()
+    pubsub = replace(
+        settings(tmp_path, local=True, source=source),
+        mode=Mode.PUBSUB,
+        subscription="projects/p/subscriptions/s",
+    )
+    app = build_app(
+        pubsub,
+        cli=FakeCli(),
+        subscriber_client_factory=lambda: client,
+    )
+    with TestClient(app):
+        assert (tmp_path / "plugin" / commit / "plugins/docs/SKILL.md").exists()
+        assert client.subscriptions == ["projects/p/subscriptions/s"]
+
+
+def test_pubsub_mode_without_subscription_is_a_config_error(tmp_path: Path) -> None:
+    broken = replace(settings(tmp_path, local=True), mode=Mode.PUBSUB)
+    with pytest.raises(ConfigError, match="no Pub/Sub subscription"):
+        build_app(broken)
+
+
+def test_history_bucket_turns_the_gcs_history_on(tmp_path: Path) -> None:
+    storage: list[str] = []
+    build_app(
+        settings(tmp_path, local=False),
+        session_factory=lambda _: None,
+        secrets_session_factory=lambda: None,
+        storage_session_factory=lambda: storage.append("pod"),
+    )
+    assert storage == []
+    build_app(
+        replace(settings(tmp_path, local=False), history_bucket="history"),
+        session_factory=lambda _: None,
+        secrets_session_factory=lambda: None,
+        storage_session_factory=lambda: storage.append("pod"),
+    )
+    assert storage == ["pod"]
+
+
+def test_bucket_and_signer_turn_the_images_on_with_the_same_storage_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[tuple[object, str, str]] = []
+
+    class Spy:
+        def __init__(
+            self, session: object, bucket: str, signer: str, timeout: float
+        ) -> None:
+            built.append((session, bucket, signer))
+
+    monkeypatch.setattr("chat_agent.main.GcsImages", Spy)
+    base = replace(settings(tmp_path, local=False), history_bucket="history")
+    for given in (
+        replace(base, chat_service_account=None),
+        base,
+        replace(base, image_signer="pod@x.iam"),
+    ):
+        build_app(
+            given,
+            session_factory=lambda _: None,
+            secrets_session_factory=lambda: None,
+            storage_session_factory=lambda: "pod",
+        )
+    assert built == [
+        ("pod", "history", "bot@app.iam.gserviceaccount.com"),
+        ("pod", "history", "pod@x.iam"),
+    ]
+
+
+def test_issue_token_opens_the_learn_door_in_both_modes(tmp_path: Path) -> None:
+    local = replace(
+        settings(tmp_path, local=True, issues_project="acme/ai/marketplace"),
+        issue_token="glpat-bot",
+    )
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).post("/learn/mcp").status_code == 401
+    pubsub = replace(local, mode=Mode.PUBSUB, subscription="projects/p/subscriptions/s")
+    app = build_app(
+        pubsub, session_factory=lambda _: None, subscriber_client_factory=FakeClient
+    )
+    with TestClient(app) as http:
+        assert http.post("/learn/mcp").status_code == 401
+
+
+def test_without_an_issues_project_there_is_no_learn_door(tmp_path: Path) -> None:
+    local = replace(settings(tmp_path, local=True), issue_token="glpat-bot")
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).post("/learn/mcp").status_code != 401
+
+
+def test_without_issue_token_there_is_no_learn_door(tmp_path: Path) -> None:
+    app = build_app(settings(tmp_path, local=True), session_factory=lambda _: None)
+    assert TestClient(app).post("/learn/mcp").status_code != 401
+
+
+def test_docs_model_dir_opens_the_docs_door_and_indexes_in_the_background(
+    tmp_path: Path,
+) -> None:
+    class Session:
+        def get(self, url: str, stream: bool, timeout: float) -> Any:
+            raise requests.ConnectionError("sem rede")
+
+    local = replace(
+        settings(tmp_path, local=True, docs_path="docs"),
+        docs_model_dir=tmp_path / "docs-modelo",
+    )
+    app = build_app(local, session_factory=lambda _: None, docs_session_factory=Session)
+    with TestClient(app) as http:
+        assert http.post("/docs/mcp").status_code == 401
+    pubsub = replace(local, mode=Mode.PUBSUB, subscription="projects/p/subscriptions/s")
+    app = build_app(
+        pubsub,
+        session_factory=lambda _: None,
+        subscriber_client_factory=FakeClient,
+        docs_session_factory=Session,
+    )
+    with TestClient(app) as http:
+        assert http.post("/docs/mcp").status_code == 401
+
+
+def test_without_a_docs_path_there_is_no_docs_door(tmp_path: Path) -> None:
+    local = replace(
+        settings(tmp_path, local=True), docs_model_dir=tmp_path / "docs-modelo"
+    )
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).post("/docs/mcp").status_code != 401
+
+
+def test_without_docs_model_dir_there_is_no_docs_door(tmp_path: Path) -> None:
+    app = build_app(settings(tmp_path, local=True), session_factory=lambda _: None)
+    assert TestClient(app).post("/docs/mcp").status_code != 401
+
+
+def test_webhook_token_from_chat_sends_through_the_http_door(tmp_path: Path) -> None:
+    public = replace(
+        settings(tmp_path, local=True), public_url="https://bot.example.com/"
+    )
+    app = build_app(public, session_factory=lambda _: None)
+    http = TestClient(app)
+    event = slash_event("/webhook", " ci", space_type="DIRECT_MESSAGE")
+    reply = http.post("/", json=event).json()["text"]
+    assert "POST https://bot.example.com/webhook" in reply
+    token = reply.split("\n")[1]
+    sent = http.post(
+        "/webhook",
+        json={"to": "spaces/GGG", "text": "hi"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert sent.json() == {"message": "spaces/GGG/messages/local"}
+
+
+def test_webhook_url_without_public_url_is_the_local_port(tmp_path: Path) -> None:
+    app = build_app(settings(tmp_path, local=True), session_factory=lambda _: None)
+    event = slash_event("/webhook", " ci", space_type="DIRECT_MESSAGE")
+    reply = TestClient(app).post("/", json=event).json()["text"]
+    assert "POST http://localhost:8080/webhook" in reply
+
+
+def test_the_chat_door_is_always_open_in_both_modes(tmp_path: Path) -> None:
+    local = settings(tmp_path, local=True)
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).post("/chat/mcp").status_code == 401
+    pubsub = replace(local, mode=Mode.PUBSUB, subscription="projects/p/subscriptions/s")
+    app = build_app(
+        pubsub, session_factory=lambda _: None, subscriber_client_factory=FakeClient
+    )
+    with TestClient(app) as http:
+        assert http.post("/chat/mcp").status_code == 401
+
+
+async def test_learned_checks_in_the_background_while_serving() -> None:
+    checked = asyncio.Event()
+
+    class Notice:
+        async def check(self) -> None:
+            checked.set()
+
+    lifespan = _learned(Notice())
+    assert lifespan is not None
+    async with lifespan(FastAPI()):
+        await checked.wait()
+    assert _learned(None) is None
+
+
+def test_bucket_turns_the_outbox_on_with_the_same_storage_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[tuple[object, str]] = []
+
+    class Spy:
+        def __init__(self, session: object, bucket: str, timeout: float) -> None:
+            built.append((session, bucket))
+
+    monkeypatch.setattr("chat_agent.main.GcsOutbox", Spy)
+    base = settings(tmp_path, local=False)
+    for given in (base, replace(base, history_bucket="history")):
+        build_app(
+            given,
+            session_factory=lambda _: None,
+            secrets_session_factory=lambda: None,
+            storage_session_factory=lambda: "pod",
+        )
+    assert built == [("pod", "history")]

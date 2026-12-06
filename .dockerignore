@@ -1,0 +1,6 @@
+.venv/
+.git/
+.coverage
+.solvers/
+__pycache__/
+tests/
