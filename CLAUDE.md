@@ -18,3 +18,7 @@ Design in `docs/superpowers/specs/2026-12-05-chat-agent-design.md`.
   others later), the user tokens (one `tokens` entry in the tenant config = one `/token <name>`
   and its env var) and the docs RAG are interfaces or tenant config, never one customer's
   setup. **Why:** (2026-12-05) João: "tem que ser generico".
+- No Python where it can be avoided: the bot is written in Go (`github.com/xgodev/boost`), Python
+  stays only where nothing else exists (the `gcloud` CLI, the skills' charts and Office files).
+  **Why:** (2026-12-06) João: "não quero usar python em tudo", "python não performa". **How:**
+  new code goes in Go; the move from the Python bot is in `docs/go/README.md`.
