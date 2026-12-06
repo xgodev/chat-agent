@@ -2,10 +2,11 @@
 differ from the doc's.
 
 The docs are the markdown files under the tenant's `docs_path` in the marketplace.
-Each section of them (title to the next title) becomes a vector of
-voyage-4-nano, an open model that runs in the pod's CPU (ONNX, int8): no cloud API.
-The vectors are kept by the hash of the section's text in `vectors.db`, next to the
-model, saved as they are made: a restart or a new commit embeds only what is missing.
+Each section of them (title to the next title) becomes a vector of the indexer's
+`Embedder`: voyage-4-nano on the indexer's CPU (`OnnxEmbedder`, here) or an embedding
+API (`adapters/embedders.py` lists them). The vectors are kept in `vectors.db` by the
+model's name and the hash of the section's text, saved as they are made: a restart or a
+new commit embeds only what is missing, and another model embeds everything again.
 The search embeds the question and ranks the sections by dot product, one per file.
 """
 
@@ -59,8 +60,6 @@ SNIPPET = 400
 NOT_READY = "The docs index is still being built. Use grep in the docs folder."
 
 Vector = npt.NDArray[np.float32]
-Embed = Callable[[Sequence[str], str], list[list[float]]]
-"""(texts, `DOCUMENT` or `QUERY`) -> one vector per text."""
 Encode = Callable[[str], Sequence[float]]
 Opener = Callable[[Path, int], Encode]
 
@@ -139,6 +138,18 @@ def _section(
         yield Section(name, " > ".join(t for _, t in trail), text)
 
 
+class Embedder(Protocol):
+    """An embedding model; `name` tells its vectors apart from another model's."""
+
+    @property
+    def name(self) -> str: ...
+
+    def __call__(self, texts: Sequence[str], task: str) -> list[list[float]]:
+        """One vector per text; `task` is `DOCUMENT` or `QUERY`. `EmbedError` on
+        failure."""
+        ...
+
+
 class OnnxEmbedder:
     """voyage-4-nano in the pod: downloads the pinned files into `folder` once, then
     embeds one text at a time with `threads` CPU threads."""
@@ -158,6 +169,10 @@ class OnnxEmbedder:
         self._timeout = timeout
         self._lock = threading.Lock()
         self._encode: Encode | None = None
+
+    @property
+    def name(self) -> str:
+        return f"{REPO}@{REVISION}"
 
     def __call__(self, texts: Sequence[str], task: str) -> list[list[float]]:
         encode = self._ready()
@@ -252,7 +267,7 @@ class DocsIndex:
     """The index of the newest marketplace commit (`update`); vectors in `cache`."""
 
     def __init__(
-        self, embed: Embed, cache: Path, docs: Path, checkpoint: int = CHECKPOINT
+        self, embed: Embedder, cache: Path, docs: Path, checkpoint: int = CHECKPOINT
     ) -> None:
         """`docs`: the folder, relative to the marketplace root, that is indexed."""
         self._embed = embed
@@ -305,13 +320,18 @@ class DocsIndex:
         found = sections(root / self._docs)
         self._cache.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self._cache) as db:
+            # The vectors of before, without the model's name: made again.
+            db.execute("drop table if exists vectors")
             db.execute(
-                "create table if not exists vectors (hash text primary key, vector blob)"
+                "create table if not exists embeddings (model text, hash text,"
+                " vector blob, primary key (model, hash))"
             )
+            model = self._embed.name
             known: dict[str, Vector] = {}
             for section in found:
                 row = db.execute(
-                    "select vector from vectors where hash = ?", (section.digest,)
+                    "select vector from embeddings where model = ? and hash = ?",
+                    (model, section.digest),
                 ).fetchone()
                 if row is not None:
                     known[section.digest] = np.frombuffer(row[0], dtype=np.float32)
@@ -327,8 +347,8 @@ class DocsIndex:
                 for section, vector in zip(batch, vectors, strict=True):
                     known[section.digest] = _normal(np.asarray(vector, np.float32))
                 db.executemany(
-                    "insert or replace into vectors values (?, ?)",
-                    ((s.digest, known[s.digest].tobytes()) for s in batch),
+                    "insert or replace into embeddings values (?, ?, ?)",
+                    ((model, s.digest, known[s.digest].tobytes()) for s in batch),
                 )
                 db.commit()
                 logger.info("docs: %s of %s", start + len(batch), len(missing))

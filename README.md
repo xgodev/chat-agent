@@ -194,7 +194,7 @@ Besides the tenant's `tools` (`Skill`, `Read`, `Bash`, ...) and every marketplac
 | Tool | When | What it does |
 |---|---|---|
 | `send_message` | always | Posts to a person or space for the asker. |
-| `search_docs` | `CHAT_AGENT_DOCS_URL` + `docs_path` | Finds sections of the company's markdown docs (voyage-4-nano, ONNX, on the CPU of the indexer pod shared by all chat instances). |
+| `search_docs` | `CHAT_AGENT_DOCS_URL` + `docs_path` | Finds sections of the company's markdown docs (local voyage-4-nano ONNX by default, or Voyage AI / Vertex AI, in the indexer pod shared by all chat instances). |
 | `search`, `record` | `CHAT_AGENT_ISSUE_TOKEN` + `issues_project` | The learning queue in GitLab. |
 | Browser (Playwright MCP) | `CHAT_AGENT_BROWSER_MCP` | Headless Chromium, in-memory profile, only `allowed_sites` plus the sites the marketplace mentions. |
 

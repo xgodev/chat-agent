@@ -14,12 +14,8 @@ from fastapi import FastAPI
 from chat_agent.adapters.agent_sdk import SdkAgent
 from chat_agent.adapters.chat_api import ChatApiMedia, ChatApiReplier, default_session
 from chat_agent.adapters.cli_plugins import Cli, CliPlugins, cli_runner
-from chat_agent.adapters.docs_index import (
-    CACHE,
-    DocsIndex,
-    OnnxEmbedder,
-    keep_indexed,
-)
+from chat_agent.adapters.docs_index import CACHE, DocsIndex, keep_indexed
+from chat_agent.adapters.embedders import EMBEDDERS, EmbedderFactory
 from chat_agent.adapters.gcs_conversations import GcsConversations
 from chat_agent.adapters.gcs_images import GcsImages
 from chat_agent.adapters.gcs_outbox import GcsOutbox
@@ -49,7 +45,13 @@ from chat_agent.adapters.remote_docs import RemoteDocs, search_api
 from chat_agent.adapters.secret_manager import default_secrets_session
 from chat_agent.adapters.token_refresh import RefreshCredentials
 from chat_agent.adapters.token_stores import TOKEN_STORES, TokenStore
-from chat_agent.config import TOKEN_STORE_ENV, ConfigError, Mode, Settings
+from chat_agent.config import (
+    EMBEDDER_ENV,
+    TOKEN_STORE_ENV,
+    ConfigError,
+    Mode,
+    Settings,
+)
 from chat_agent.domain.command import Command, load_catalog
 from chat_agent.domain.limited_agent import LimitedAgent
 from chat_agent.domain.plugins import refresh_every
@@ -103,6 +105,7 @@ def build_app(
     storage_session_factory: Callable[[], Any] = default_secrets_session,
     login_session_factory: Callable[[], Any] = requests.Session,
     docs_session_factory: Callable[[], Any] = requests.Session,
+    embedders: Mapping[str, EmbedderFactory] = EMBEDDERS,
     oauth_session_factory: Callable[[], Any] = requests.Session,
     refresh_session_factory: Callable[[], Any] = requests.Session,
 ) -> FastAPI:
@@ -118,7 +121,7 @@ def build_app(
     catalog = load_catalog(settings.tenant_file)
     tenant = catalog.single()
     if settings.mode is Mode.INDEXER:
-        return build_indexer(settings, tenant, docs_session_factory)
+        return build_indexer(settings, tenant, embedders)
     replier: Replier
     credentials: Credentials
     media: Media | None = None
@@ -290,19 +293,26 @@ def _renewing(
 
 
 def build_indexer(
-    settings: Settings, tenant: Command, docs_session_factory: Callable[[], Any]
+    settings: Settings,
+    tenant: Command,
+    embedders: Mapping[str, EmbedderFactory] = EMBEDDERS,
 ) -> FastAPI:
     """The indexer: keeps the marketplace fresh, embeds the tenant's `docs_path` with
-    the model in `CHAT_AGENT_DOCS_MODEL_DIR` (vectors next to it) and serves only
-    `GET /healthz` and the chat instances' searches (`GET /docs/search`)."""
+    the model `CHAT_AGENT_DOCS_EMBEDDER` names (vectors in `CHAT_AGENT_DOCS_MODEL_DIR`)
+    and serves only `GET /healthz` and the chat instances' searches
+    (`GET /docs/search`)."""
     if settings.docs_model_dir is None:
         raise ConfigError("the indexer needs CHAT_AGENT_DOCS_MODEL_DIR")
     if tenant.docs_path is None:
         raise ConfigError("the indexer needs a docs_path in the tenant config")
+    embedder = embedders.get(settings.docs_embedder)
+    if embedder is None:
+        names = ", ".join(embedders)
+        raise ConfigError(
+            f"{EMBEDDER_ENV} must be one of {names}, got {settings.docs_embedder!r}"
+        )
     index = DocsIndex(
-        OnnxEmbedder(
-            settings.docs_model_dir, docs_session_factory(), settings.docs_threads
-        ),
+        embedder(settings.docs_env, settings.docs_model_dir),
         settings.docs_model_dir / CACHE,
         Path(tenant.docs_path),
     )

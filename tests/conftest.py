@@ -1,5 +1,6 @@
 """Shared builders for Google Chat events and fakes of the domain ports."""
 
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -61,3 +62,18 @@ DOCS = Command(
 @pytest.fixture
 def catalog() -> CommandCatalog:
     return CommandCatalog((DOCS,))
+
+
+class Named:
+    """A plain function as an embedding model, under the name `name`."""
+
+    def __init__(
+        self,
+        embed: Callable[[Sequence[str], str], list[list[float]]],
+        name: str = "fake",
+    ) -> None:
+        self._embed = embed
+        self.name = name
+
+    def __call__(self, texts: Sequence[str], task: str) -> list[list[float]]:
+        return self._embed(texts, task)

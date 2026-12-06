@@ -37,8 +37,13 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 | `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`) |
 | `CHAT_AGENT_BROWSER_MCP` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; unset: no browser |
 | `CHAT_AGENT_DOCS_URL` | — | Chat instances: base URL of the docs indexer (e.g. `http://chat-agent-indexer:8080`); unset: no `search_docs` |
-| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Indexer: folder of the embedding model and the vectors. Required in indexer mode; ignored by chat instances |
-| `CHAT_AGENT_DOCS_THREADS` | `1` | Indexer: CPU threads of that model |
+| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Indexer: folder of the vectors (and of the local model). Required in indexer mode; ignored by chat instances |
+| `CHAT_AGENT_DOCS_EMBEDDER` | `onnx` | Indexer: the embedding model, `onnx`, `voyage` or `vertex` ([docs search](#docs-search-search_docs)) |
+| `CHAT_AGENT_DOCS_MODEL` | — | Indexer: the model name for `voyage` (e.g. `voyage-3.5`) or `vertex` (e.g. `text-embedding-005`) |
+| `CHAT_AGENT_DOCS_THREADS` | `1` | Indexer, `onnx`: CPU threads of the local model |
+| `CHAT_AGENT_VOYAGE_API_KEY` | — | Indexer, `voyage`: the Voyage AI API key |
+| `CHAT_AGENT_VERTEX_PROJECT` | — | Indexer, `vertex`: the Google Cloud project |
+| `CHAT_AGENT_VERTEX_LOCATION` | `us-central1` | Indexer, `vertex`: its region, or `global` |
 | `CHAT_AGENT_ISSUE_TOKEN` | — | GitLab token that opens learning items; unset: the agent cannot learn |
 | `CHAT_AGENT_GITLAB_URL` | `https://gitlab.com` | GitLab host of the learning queue |
 | `CHAT_AGENT_LEARNING_NOTIFY` | — | Comma-separated emails told in Chat about each new learning item |
@@ -296,6 +301,9 @@ of every URL written in the marketplace plugins' text files.
 
 ## Docs search (`search_docs`)
 
+The docs search is optional: without an indexer (no `CHAT_AGENT_DOCS_URL`) there is no
+`search_docs` and nothing is loaded.
+
 The index runs in its own process, the **indexer**, shared by every chat instance of the
 company: the same image started with `CHAT_AGENT_MODE=indexer`. Chat instances never load
 the model nor keep vectors.
@@ -304,7 +312,7 @@ the model nor keep vectors.
   variables and tenant file as the chat instances, and the tenant's `docs_path`. It keeps
   its own copy of the marketplace (no plugin is installed: no agent runs there), indexes
   every markdown file under `docs_path`, one vector per section (title to next title), with
-  voyage-4-nano (ONNX, int8) on its CPU: no cloud API. It serves only `GET /healthz` and
+  the model `CHAT_AGENT_DOCS_EMBEDDER` names. It serves only `GET /healthz` and
   `GET /docs/search?question=...&limit=...` (503 until the first index is built).
 - **Chat instances**: `CHAT_AGENT_DOCS_URL` set to the indexer's base URL, and the same
   `docs_path`. They give the agent `search_docs` (to both Claude and Gemini) and send each
@@ -312,10 +320,22 @@ the model nor keep vectors.
   copy, so the agent can `Read` it.
 - No `docs_path` or no `CHAT_AGENT_DOCS_URL`: no `search_docs`.
 
-- The model files are downloaded once from Hugging Face (`onnx-community/voyage-4-nano-ONNX`,
+The embedding models (`CHAT_AGENT_DOCS_EMBEDDER`):
+
+| Name | Model | Settings | The docs' text |
+|---|---|---|---|
+| `onnx` (default) | voyage-4-nano (ONNX, int8) on the indexer's CPU | `CHAT_AGENT_DOCS_THREADS` | stays in the deployment |
+| `voyage` | the Voyage AI API | `CHAT_AGENT_VOYAGE_API_KEY`, `CHAT_AGENT_DOCS_MODEL` | is sent to Voyage AI |
+| `vertex` | Vertex AI text embeddings, with the indexer's own Google identity | `CHAT_AGENT_VERTEX_PROJECT`, `CHAT_AGENT_VERTEX_LOCATION`, `CHAT_AGENT_DOCS_MODEL` | is sent to Vertex AI |
+
+A missing setting stops the indexer at startup. Another model is one adapter (an
+`Embedder`) and one line in `adapters/embedders.py`.
+
+- `onnx` downloads the model files once from Hugging Face (`onnx-community/voyage-4-nano-ONNX`,
   a pinned revision) into the folder; a `.ready` file marks the download done.
-- The vectors are kept in `vectors.db` in the same folder, by the hash of each section:
-  a restart or a new commit only embeds what is new.
+- The vectors are kept in `vectors.db` in the same folder, by model and by the hash of each
+  section: a restart or a new commit only embeds what is new, and another model embeds
+  everything again.
 - The indexer looks for a new marketplace commit to index every 60 seconds; until the first
   index is built, `search_docs` tells the agent to grep the docs folder instead. An
   unreachable indexer makes `search_docs` return an error; the rest of the bot keeps

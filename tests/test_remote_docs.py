@@ -16,6 +16,7 @@ from chat_agent.adapters.docs_index import (
 )
 from chat_agent.adapters.remote_docs import RemoteDocs, search_api
 from chat_agent.domain.ports import PluginError
+from tests.conftest import Named
 
 
 class Failing:
@@ -49,7 +50,9 @@ async def built_index(tmp_path: Path) -> DocsIndex:
     file.parent.mkdir(parents=True)
     file.write_text("# Billing\nprice\n")
     index = DocsIndex(
-        lambda texts, task: [[1.0] for _ in texts], tmp_path / "v.db", Path("docs")
+        Named(lambda texts, task: [[1.0] for _ in texts]),
+        tmp_path / "v.db",
+        Path("docs"),
     )
     await index.update(tmp_path / "indexer")
     return index
@@ -86,7 +89,7 @@ async def test_search_docs_through_the_indexer_names_the_local_file(
 async def test_before_the_first_index_the_agent_is_told_to_grep(
     tmp_path: Path,
 ) -> None:
-    index = DocsIndex(lambda texts, task: [], tmp_path / "v.db", Path("docs"))
+    index = DocsIndex(Named(lambda texts, task: []), tmp_path / "v.db", Path("docs"))
     session = ThroughApi(indexer_client(index))
     remote = RemoteDocs("http://indexer:8080", session, lambda: tmp_path, Path("docs"))
     with pytest.raises(NotReady, match="grep"):

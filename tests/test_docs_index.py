@@ -29,6 +29,7 @@ from chat_agent.adapters.docs_index import (
     sections,
 )
 from chat_agent.domain.ports import PluginError
+from tests.conftest import Named
 
 DOCS = Path("docs/references")
 """The tenant's docs folder inside the marketplace (`docs_path`)."""
@@ -49,6 +50,7 @@ WORDS = {
 class FakeModel:
     calls: list[tuple[list[str], str]] = field(default_factory=list)
     down: bool = False
+    name: str = "fake"
 
     def __call__(self, texts: Sequence[str], task: str) -> list[list[float]]:
         self.calls.append((list(texts), task))
@@ -167,7 +169,7 @@ async def test_a_build_cut_in_the_middle_keeps_what_was_embedded(
         return model(texts, task)
 
     with pytest.raises(EmbedError):
-        await DocsIndex(falls, tmp_path / CACHE, DOCS, checkpoint=2).update(root)
+        await DocsIndex(Named(falls), tmp_path / CACHE, DOCS, checkpoint=2).update(root)
     again = FakeModel()
     await DocsIndex(again, tmp_path / CACHE, DOCS, checkpoint=2).update(root)
     assert [len(texts) for texts, _ in again.calls] == [2]
@@ -190,7 +192,7 @@ async def test_a_section_without_meaning_does_not_break_the_index(
     def zero(texts: Sequence[str], task: str) -> Any:
         return [[0.0, 0.0] for _ in texts]
 
-    index = DocsIndex(zero, tmp_path / "cache" / CACHE, DOCS)
+    index = DocsIndex(Named(zero), tmp_path / "cache" / CACHE, DOCS)
     await index.update(tmp_path)
     hits = await index.search("price", 1)
     assert hits[0].score == 0.0
@@ -352,7 +354,33 @@ def test_vectors_are_kept_normalized(tmp_path: Path) -> None:
     import sqlite3
 
     with sqlite3.connect(tmp_path / CACHE) as db:
-        blobs = [row[0] for row in db.execute("select vector from vectors")]
+        blobs = [row[0] for row in db.execute("select vector from embeddings")]
     db.close()
     norms = [float(np.linalg.norm(np.frombuffer(b, np.float32))) for b in blobs]
     assert norms == pytest.approx([1.0] * len(blobs))
+
+
+async def test_another_model_embeds_everything_again(tmp_path: Path) -> None:
+    root = marketplace(tmp_path / "mp")
+    first = FakeModel()
+    await DocsIndex(first, tmp_path / CACHE, DOCS).update(root)
+    same = FakeModel()
+    await DocsIndex(same, tmp_path / CACHE, DOCS).update(root)
+    other = FakeModel(name="other")
+    await DocsIndex(other, tmp_path / CACHE, DOCS).update(root)
+    assert [texts for texts, task in same.calls if task == DOCUMENT] == []
+    assert other.calls == first.calls != []
+
+
+async def test_the_vectors_of_the_old_layout_are_dropped(tmp_path: Path) -> None:
+    import sqlite3
+
+    with sqlite3.connect(tmp_path / CACHE) as db:
+        db.execute("create table vectors (hash text primary key, vector blob)")
+    db.close()
+    root = marketplace(tmp_path / "mp")
+    await DocsIndex(FakeModel(), tmp_path / CACHE, DOCS).update(root)
+    with sqlite3.connect(tmp_path / CACHE) as db:
+        tables = {row[0] for row in db.execute("select name from sqlite_master")}
+    db.close()
+    assert "vectors" not in tables

@@ -18,7 +18,7 @@ from chat_agent.adapters.local import FixedPlugins, MemoryCredentials
 from chat_agent.domain.credential import CredentialKind, OAuthServer
 from chat_agent.domain.ports import AgentError, Session
 from chat_agent.domain.webhook import Webhook
-from tests.conftest import DOCS
+from tests.conftest import DOCS, Named
 from tests.test_gitlab_issues import FakeGitLab, issues
 from tests.test_webhook import FakeReplier
 
@@ -460,7 +460,7 @@ async def test_the_installed_plugins_of_other_marketplaces_bring_their_skills(
 
 async def test_docs_is_a_server_of_the_question_too(tmp_path: Path) -> None:
     door = DocsDoor(
-        DocsIndex(lambda texts, task: [], tmp_path / "v.db", Path("docs")),
+        DocsIndex(Named(lambda texts, task: []), tmp_path / "v.db", Path("docs")),
         "http://127.0.0.1:8080/docs/mcp",
     )
 

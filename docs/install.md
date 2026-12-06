@@ -232,7 +232,8 @@ spec:
 
 With a `docs_path` in the tenant, `search_docs` needs one indexer per company, shared by
 every chat instance: the same image, in indexer mode, with a volume for the model and the
-vectors. It needs no cloud identity, no token store and no Chat access.
+vectors. With the default local model (`onnx`) it needs no cloud identity, no token store
+and no Chat access.
 
 ```yaml
 apiVersion: apps/v1
@@ -257,6 +258,12 @@ spec:
             - {name: CHAT_AGENT_MARKETPLACE_URL, value: https://github.com/acme/marketplace.git}
             - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
             - {name: CHAT_AGENT_DOCS_THREADS, value: "2"}
+            # Or a cloud model instead of the local one:
+            # - {name: CHAT_AGENT_DOCS_EMBEDDER, value: voyage}
+            # - {name: CHAT_AGENT_DOCS_MODEL, value: voyage-3.5}
+            # - {name: CHAT_AGENT_VOYAGE_API_KEY, valueFrom: {secretKeyRef: {name: chat-agent, key: voyage-key}}}
+            # Vertex AI: CHAT_AGENT_DOCS_EMBEDDER=vertex, CHAT_AGENT_VERTEX_PROJECT,
+            # CHAT_AGENT_DOCS_MODEL, and a Google identity allowed to call Vertex AI.
             - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           livenessProbe: {httpGet: {path: /healthz, port: 8080}}
@@ -297,9 +304,9 @@ Notes:
 - Each question is a CLI process; `CHAT_AGENT_MAX_CONCURRENT` (default 4) caps how many run
   at once. Size the pod's CPU and memory for that many CLIs plus a headless Chromium each.
 - The indexer's `CHAT_AGENT_DOCS_MODEL_DIR` should be on a volume that survives restarts:
-  the embedding model is downloaded there once and the vectors are kept there, so a restart
-  only embeds what changed. Size the indexer's CPU for `CHAT_AGENT_DOCS_THREADS`; the chat
-  pods need no CPU nor memory for the model.
+  the local model is downloaded there once and the vectors are kept there, so a restart
+  only embeds what changed. With `onnx`, size the indexer's CPU for
+  `CHAT_AGENT_DOCS_THREADS`; the chat pods need no CPU nor memory for the model.
 - In HTTP mode the endpoint must be reachable by Google Chat over https.
 
 Next: [configuration](configuration.md), then [usage](usage.md).

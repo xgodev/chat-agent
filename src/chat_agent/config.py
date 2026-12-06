@@ -24,6 +24,20 @@ def required_env(env: Mapping[str, str], name: str, store: str) -> str:
     return value
 
 
+EMBEDDER_ENV = "CHAT_AGENT_DOCS_EMBEDDER"
+"""Names the indexer's embedding model."""
+DOCS_MODEL_ENV = "CHAT_AGENT_DOCS_MODEL"
+"""The model of an embedding API, by that API's own name for it."""
+
+
+def embedder_env(env: Mapping[str, str], name: str, embedder: str) -> str:
+    """Value of `name`, which the embedder `embedder` cannot run without."""
+    value = env.get(name) or None
+    if value is None:
+        raise ConfigError(f"{name} is required when {EMBEDDER_ENV}={embedder}")
+    return value
+
+
 class Mode(StrEnum):
     """How Google Chat events reach the bot, or the indexer that serves no chat."""
 
@@ -90,8 +104,11 @@ class Settings:
     learning_notify: tuple[str, ...] = ()
     gitlab_url: str = "https://gitlab.com"
     docs_model_dir: Path | None = None
-    docs_threads: int = 1
     docs_url: str | None = None
+    docs_embedder: str = "onnx"
+    docs_env: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)
+    """The environment the indexer's embedder reads its own settings from; never
+    printed, since it may hold an API key."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -119,8 +136,9 @@ class Settings:
         `CHAT_AGENT_DOCS_URL` is the indexer's base URL, where the chat instances send
         `search_docs` (unset: no `search_docs`). `CHAT_AGENT_MODE=indexer` runs the
         indexer instead of a chat instance: it requires `CHAT_AGENT_DOCS_MODEL_DIR`,
-        where the embedding model is downloaded and the vectors kept, and runs it with
-        `CHAT_AGENT_DOCS_THREADS` CPU threads (default 1). The audience is only optional
+        where the vectors (and a local model) are kept, and embeds with the model
+        `CHAT_AGENT_DOCS_EMBEDDER` names (default `onnx`), which reads its own settings
+        from the same environment. The audience is only optional
         in local mode, in Pub/Sub mode or in indexer mode; Pub/Sub mode requires the
         subscription.
         `CHAT_AGENT_TOKEN_STORE` (default `gcp-secret-manager`) names where the user
@@ -173,7 +191,8 @@ class Settings:
             learning_notify=_emails(env.get("CHAT_AGENT_LEARNING_NOTIFY", "")),
             gitlab_url=env.get("CHAT_AGENT_GITLAB_URL", "https://gitlab.com"),
             docs_model_dir=docs_model_dir,
-            docs_threads=int(env.get("CHAT_AGENT_DOCS_THREADS") or 1),
+            docs_embedder=env.get(EMBEDDER_ENV) or "onnx",
+            docs_env=dict(env),
             docs_url=env.get("CHAT_AGENT_DOCS_URL") or None,
         )
 

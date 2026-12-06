@@ -21,7 +21,7 @@ from chat_agent.adapters.local import FixedPlugins, MemoryCredentials
 from chat_agent.domain.credential import CredentialKind, OAuthServer
 from chat_agent.domain.ports import AgentError, Answer, PluginError, Session
 from chat_agent.domain.webhook import Webhook
-from tests.conftest import DOCS
+from tests.conftest import DOCS, Named
 from tests.test_webhook import FakeReplier
 
 AGENT_CLI = Path("/usr/local/bin/claude-agent")
@@ -503,7 +503,7 @@ async def test_links_folders_and_too_big_files_stay_behind(tmp_path: Path) -> No
 
 async def test_the_docs_index_becomes_the_docs_mcp(tmp_path: Path) -> None:
     fake = FakeQuery(result())
-    index = DocsIndex(lambda texts, task: [], tmp_path / "v.db", Path("docs"))
+    index = DocsIndex(Named(lambda texts, task: []), tmp_path / "v.db", Path("docs"))
     await SdkAgent(FixedPlugins(tmp_path), AGENT_CLI, fake, docs=index).ask(
         DOCS, "what is billing?", {}, ""
     )

@@ -48,7 +48,6 @@ def test_production_settings_from_env() -> None:
         learning_notify=("a@acme.example", "b@acme.example"),
         gitlab_url="https://gitlab.example.com",
         docs_model_dir=Path("/data/docs-model"),
-        docs_threads=2,
         docs_url="http://chat-agent-indexer:8080",
     )
 
@@ -229,7 +228,7 @@ def test_without_a_docs_url_there_is_no_search_docs() -> None:
         {"CHAT_AGENT_MARKETPLACE_ROOT": "/mp", "CHAT_AGENT_LOCAL": "1"}
     )
     assert (settings.docs_url, settings.docs_model_dir) == (None, None)
-    assert settings.docs_threads == 1
+    assert settings.docs_embedder == "onnx"
 
 
 def test_the_indexer_needs_no_audience_but_a_model_dir() -> None:

@@ -128,11 +128,13 @@ flowchart LR
     end
     subgraph indexer["indexer pod"]
         api["GET /docs/search"]
-        index["DocsIndex<br/>voyage-4-nano, ONNX on CPU"]
+        index["DocsIndex"]
+        embedder["Embedder<br/>onnx | voyage | vertex"]
         vol[("volume<br/>model + vectors.db")]
     end
     mkt[("Marketplace<br/>git repo")]
     agent --> remote -->|CHAT_AGENT_DOCS_URL| api --> index --> vol
+    index --> embedder
     indexer -->|clone every N min| mkt
     chat -->|clone every N min| mkt
 ```
@@ -141,6 +143,10 @@ flowchart LR
   tenant's `docs_path` every new commit (checked every 60 s) and answers
   `GET /docs/search` with each hit's file relative to `docs_path`. It also serves
   `GET /healthz`, nothing else.
+- The model is an `Embedder` (`name` and `embed(texts, task)`), chosen by
+  `CHAT_AGENT_DOCS_EMBEDDER` from the registry in `adapters/embedders.py`: the local ONNX
+  model, the Voyage AI API or Vertex AI. The vectors are kept by model name and section
+  hash, so another model embeds everything again.
 - A chat instance never loads the model. `RemoteDocs` asks the indexer and points each
   hit at the file in the instance's own marketplace copy, since the indexer's folders do
   not exist in the chat pod. Claude gets it as an in-process MCP server, Gemini through

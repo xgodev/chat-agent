@@ -9,6 +9,7 @@ from chat_agent.adapters.docs_index import DocsIndex
 from chat_agent.adapters.learning_http import ChatDoor, DocsDoor, LearningDoor, McpDoor
 from chat_agent.adapters.local import MemoryCredentials
 from chat_agent.domain.webhook import Webhook
+from tests.conftest import Named
 from tests.test_gitlab_issues import FakeGitLab, issues
 from tests.test_webhook import FakeReplier
 
@@ -83,7 +84,9 @@ async def test_the_docs_door_answers_search_docs(tmp_path: Path) -> None:
     file.parent.mkdir(parents=True)
     file.write_text("# Billing\nprice\n")
     index = DocsIndex(
-        lambda texts, task: [[1.0] for _ in texts], tmp_path / "v.db", Path("docs")
+        Named(lambda texts, task: [[1.0] for _ in texts]),
+        tmp_path / "v.db",
+        Path("docs"),
     )
     await index.update(tmp_path)
     door = DocsDoor(index, "http://127.0.0.1:8080/docs/mcp")

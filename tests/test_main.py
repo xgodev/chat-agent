@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from chat_agent.adapters.cli_plugins import CliPlugins
+from chat_agent.adapters.embedders import ONNX, EmbedderFactory, open_onnx
 from chat_agent.adapters.git_marketplace import GitMarketplace
 from chat_agent.adapters.local import MemoryCredentials
 from chat_agent.adapters.token_stores import TokenStore
@@ -363,6 +364,11 @@ def test_without_a_docs_url_there_is_no_docs_door(tmp_path: Path) -> None:
     assert TestClient(app).post("/docs/mcp").status_code != 401
 
 
+def offline(network: NoNetwork) -> dict[str, EmbedderFactory]:
+    """The local model, downloaded through `network`."""
+    return {ONNX: lambda env, folder: open_onnx(env, folder, network)}
+
+
 def indexer(tmp_path: Path, **tenant_fields: Any) -> Settings:
     return replace(
         settings(tmp_path, local=False, **tenant_fields),
@@ -375,9 +381,7 @@ def test_the_indexer_serves_only_health_and_the_searches(tmp_path: Path) -> None
     network = NoNetwork()
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "billing.md").write_text("# Billing\nprice\n")
-    app = build_app(
-        indexer(tmp_path, docs_path="docs"), docs_session_factory=lambda: network
-    )
+    app = build_app(indexer(tmp_path, docs_path="docs"), embedders=offline(network))
     with TestClient(app) as http:
         assert http.get("/healthz").json() == {"status": "ok"}
         deadline = time.monotonic() + 5
@@ -408,7 +412,7 @@ def test_the_indexer_keeps_its_own_marketplace_copy(tmp_path: Path) -> None:
             plugin_source=source,
         ),
         cli=cli,
-        docs_session_factory=NoNetwork,
+        embedders=offline(NoNetwork()),
     )
     with TestClient(app) as http:
         assert (tmp_path / "plugin" / commit / "plugins/docs/SKILL.md").exists()
@@ -437,6 +441,12 @@ def test_the_indexer_needs_a_model_dir_docs_and_a_marketplace(
 ) -> None:
     with pytest.raises(ConfigError, match=message):
         build_app(replace(indexer(tmp_path, **tenant_fields), **changes))
+
+
+def test_the_indexer_refuses_an_embedder_it_does_not_know(tmp_path: Path) -> None:
+    unknown = replace(indexer(tmp_path, docs_path="docs"), docs_embedder="magic")
+    with pytest.raises(ConfigError, match="onnx, voyage, vertex, got 'magic'"):
+        build_app(unknown)
 
 
 def test_webhook_token_from_chat_sends_through_the_http_door(tmp_path: Path) -> None:
