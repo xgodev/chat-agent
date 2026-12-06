@@ -42,6 +42,12 @@ uv run ruff check && uv run ruff format --check && uv run mypy src tests && uv r
 
 pytest enforces 100% coverage; mypy runs in strict mode.
 
+The Helm chart is checked by Go tests that render it with `helm` (on the PATH):
+
+```bash
+cd charts/test && go test -count=1 ./...
+```
+
 ## Layout
 
 | Path | What |
@@ -53,3 +59,4 @@ pytest enforces 100% coverage; mypy runs in strict mode.
 | `src/chat_agent/agent_session.py` | What runs as the agent user for each question |
 | `src/chat_agent/agent_claude.md` | Default agent instructions |
 | `docker/` | The agent CLI and browser wrappers of the image |
+| `charts/chat-agent/` | The Helm chart; its tests are in `charts/test/` |

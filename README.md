@@ -244,7 +244,7 @@ docker build -t chat-agent .
 
 The image carries the bot plus what skills run: Claude Agent SDK, Gemini CLI, Playwright MCP on
 Chromium, git, Node, Java/Maven, Go, helm, kubectl, gcloud, ripgrep, jq, Graphviz, matplotlib,
-openpyxl, python-docx. Kubernetes manifest, Google Cloud permissions and the Chat app setup:
+openpyxl, python-docx. Helm chart, Google Cloud permissions and the Chat app setup:
 [install](docs/install.md).
 
 | Config | Default |
@@ -307,7 +307,7 @@ company is named anywhere in the repo: companies exist only as tenant config.
 
 | Doc | What |
 |---|---|
-| [Install](docs/install.md) | Image, Google Cloud resources, Google Chat app, Kubernetes pod |
+| [Install](docs/install.md) | Image, Google Cloud resources, Google Chat app, Helm chart |
 | [Configuration](docs/configuration.md) | Every env var, `tenant.json` field, user tokens, marketplace, docs search, learning queue |
 | [Usage](docs/usage.md) | Asking, AI login, commands, webhook API |
 | [Architecture](docs/architecture.md) | A question in detail, Claude vs Gemini, isolation, background tasks |

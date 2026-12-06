@@ -2,7 +2,7 @@
 
 chat-agent runs as one container: a FastAPI server that receives Google Chat events and
 starts one agent CLI process (Claude or Gemini) per question. This page covers the image,
-the Google Cloud resources, the Google Chat app and the Kubernetes pod.
+the Google Cloud resources, the Google Chat app and the Helm chart.
 
 ## 1. The image
 
@@ -137,8 +137,9 @@ stores](configuration.md#token-stores)). What each store needs:
 - `kubernetes`: the pod's own account may handle Secrets in the token namespace
   (`CHAT_AGENT_TOKEN_NAMESPACE`, default the pod's). Keep that namespace for the bot: who
   can read Secrets there reads every user token. For the same reason the agent (uid 1001)
-  must not reach the cluster API with the pod's account: add an init container like
-  `block-metadata` (section 5) whose command is
+  must not reach the cluster API with the pod's account. The chart (section 5) creates the
+  Role below and blocks the API for the agent; without the chart, add an init container whose
+  command is
   `sh -c 'iptables -A OUTPUT -m owner --uid-owner 1001 -d "$KUBERNETES_SERVICE_HOST" -j REJECT'`.
 
   ```yaml
@@ -181,120 +182,83 @@ the Chat app's project: when the pod runs in another project, set
 `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` to a service account of the app's project and let the
 pod account impersonate it.
 
-## 5. The pod
+## 5. The pod (Helm chart)
 
-Example for Kubernetes. Replace the image, the names and the secret values.
+Each version tag also publishes the chart `oci://ghcr.io/xgodev/charts/chat-agent`, version
+`<tag without v>`, whose image defaults to the same tag. The chart is in `charts/chat-agent`;
+its values, with what each one does, are in `charts/chat-agent/values.yaml`.
+
+Example `values.yaml`. Replace the names and the URLs:
 
 ```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: chat-agent
-spec:
-  replicas: 1
-  selector:
-    matchLabels: {app: chat-agent}
-  template:
-    metadata:
-      labels: {app: chat-agent}
-    spec:
-      serviceAccountName: chat-agent
-      initContainers:
-        # Refuse the metadata server to the agent user (uid 1001).
-        - name: block-metadata
-          image: chat-agent
-          securityContext:
-            runAsUser: 0
-            capabilities: {add: [NET_ADMIN]}
-          command: [iptables, -A, OUTPUT, -m, owner, --uid-owner, "1001",
-                    -d, 169.254.0.0/16, -j, REJECT]
-      containers:
-        - name: chat-agent
-          image: chat-agent
-          ports: [{containerPort: 8080}]
-          env:
-            - {name: CHAT_AGENT_MARKETPLACE_URL, value: https://github.com/acme/marketplace.git}
-            - {name: CHAT_AGENT_AUDIENCE, value: https://chat-agent.acme.example/}
-            - {name: CHAT_AGENT_TOKEN_PROJECT, value: acme-chat-agent}
-            - {name: CHAT_AGENT_HISTORY_BUCKET, value: acme-chat-agent-history}
-            - {name: CHAT_AGENT_DOCS_URL, value: "http://chat-agent-indexer:8080"}
-            - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
-          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
-          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
-          volumeMounts:
-            - {name: tenant, mountPath: /etc/chat-agent}
-      volumes:
-        - name: tenant
-          configMap: {name: chat-agent-tenant}   # holds tenant.json
+serviceAccount:
+  annotations:
+    iam.gke.io/gcp-service-account: chat-agent@acme-chat-agent.iam.gserviceaccount.com
+tenant:
+  config:                      # the tenant.json of the configuration page
+    acme:
+      models: {claude: sonnet}
+existingSecret: chat-agent     # every secret value below is a key of this Secret
+marketplace:
+  url: https://github.com/acme/marketplace.git
+  tokenKey: plugin-token
+tokenStore:
+  type: gcp-secret-manager     # or vault, or kubernetes (the chart adds its Role)
+chat:
+  env:
+    CHAT_AGENT_AUDIENCE: https://chat-agent.acme.example/
+    CHAT_AGENT_TOKEN_PROJECT: acme-chat-agent
+    CHAT_AGENT_HISTORY_BUCKET: acme-chat-agent-history
+  secretEnv:
+    CHAT_AGENT_ISSUE_TOKEN: issue-token
+ingress:
+  enabled: true                # Google Chat calls the pod over https
+  host: chat-agent.acme.example
+  tlsSecret: chat-agent-tls
 ```
+
+```bash
+kubectl -n chat-agent create secret generic chat-agent --from-literal=plugin-token=... --from-literal=issue-token=...
+helm install chat-agent oci://ghcr.io/xgodev/charts/chat-agent --version 0.1.0 -n chat-agent -f values.yaml
+```
+
+What the chart deploys:
+
+- The chat Deployment, with the init container that refuses the metadata server to the agent
+  user (uid 1001), and also the cluster API when `tokenStore.type` is `kubernetes`.
+- Its Service (http mode; none in `chat.mode: pubsub`) and, with `ingress.enabled`, the Ingress.
+- The ServiceAccount, and for the `kubernetes` token store the Role and RoleBinding of section 3,
+  in `tokenStore.namespace` (default the release namespace).
+- The tenant ConfigMap from `tenant.config`, or the existing one named by `tenant.existingConfigMap`.
+
+Any other variable of the [configuration](configuration.md) goes in `chat.env` (a value) or
+`chat.secretEnv` (a key of `existingSecret`).
 
 ### The docs indexer (optional)
 
 With a `docs_path` in the tenant, `search_docs` needs one indexer per company, shared by
 every chat instance: the same image, in indexer mode, with a volume for the model and the
 vectors. With the default local model (`onnx`) it needs no cloud identity, no token store
-and no Chat access.
+and no Chat access. `indexer.enabled: true` deploys it with its volume
+(`indexer.persistence`) and its internal Service, and points the chat instances at it
+(`CHAT_AGENT_DOCS_URL`):
 
 ```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: chat-agent-indexer
-spec:
-  replicas: 1
-  strategy: {type: Recreate}   # one pod at a time on the volume
-  selector:
-    matchLabels: {app: chat-agent-indexer}
-  template:
-    metadata:
-      labels: {app: chat-agent-indexer}
-    spec:
-      containers:
-        - name: indexer
-          image: chat-agent
-          ports: [{containerPort: 8080}]
-          env:
-            - {name: CHAT_AGENT_MODE, value: indexer}
-            - {name: CHAT_AGENT_MARKETPLACE_URL, value: https://github.com/acme/marketplace.git}
-            - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
-            - {name: CHAT_AGENT_DOCS_THREADS, value: "2"}
-            # Or a cloud model instead of the local one:
-            # - {name: CHAT_AGENT_DOCS_EMBEDDER, value: voyage}
-            # - {name: CHAT_AGENT_DOCS_MODEL, value: voyage-3.5}
-            # - {name: CHAT_AGENT_VOYAGE_API_KEY, valueFrom: {secretKeyRef: {name: chat-agent, key: voyage-key}}}
-            # Vertex AI: CHAT_AGENT_DOCS_EMBEDDER=vertex, CHAT_AGENT_VERTEX_PROJECT,
-            # CHAT_AGENT_DOCS_MODEL, and a Google identity allowed to call Vertex AI.
-            - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
-          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
-          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
-          volumeMounts:
-            - {name: tenant, mountPath: /etc/chat-agent}
-            - {name: data, mountPath: /data}
-      volumes:
-        - name: tenant
-          configMap: {name: chat-agent-tenant}   # the same tenant.json
-        - name: data
-          persistentVolumeClaim: {claimName: chat-agent-indexer}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: chat-agent-indexer
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 2Gi}}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: chat-agent-indexer
-spec:
-  selector: {app: chat-agent-indexer}
-  ports: [{port: 8080, targetPort: 8080}]
+indexer:
+  enabled: true
+  env:
+    CHAT_AGENT_DOCS_THREADS: "2"
+    # Or a cloud model instead of the local one:
+    # CHAT_AGENT_DOCS_EMBEDDER: voyage
+    # CHAT_AGENT_DOCS_MODEL: voyage-3.5
+  # secretEnv:
+  #   CHAT_AGENT_VOYAGE_API_KEY: voyage-key
+  # Vertex AI: CHAT_AGENT_DOCS_EMBEDDER=vertex, CHAT_AGENT_VERTEX_PROJECT,
+  # CHAT_AGENT_DOCS_MODEL, and a Google identity allowed to call Vertex AI.
 ```
 
-The chat Deployment above reaches it through `CHAT_AGENT_DOCS_URL`. Keep the Service
-internal (ClusterIP): the searches carry no credential.
+Keep the indexer's Service internal (ClusterIP, as the chart makes it): the searches carry no
+credential.
 
 Notes:
 

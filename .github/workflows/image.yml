@@ -1,4 +1,5 @@
-# On each version tag, build the root Dockerfile and publish ghcr.io/<owner>/chat-agent:<tag>.
+# On each version tag, build the root Dockerfile and publish ghcr.io/<owner>/chat-agent:<tag>,
+# and publish the Helm chart as oci://ghcr.io/<owner>/charts/chat-agent:<tag without v>.
 # :latest moves only on a release tag (no "-" in it, so v1.2.0 but not v1.2.0-rc.1).
 name: image
 
@@ -46,3 +47,27 @@ jobs:
             org.opencontainers.image.version=${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: charts/test/go.mod
+
+      - name: Test the chart
+        working-directory: charts/test
+        run: go test -count=1 ./...
+
+      - name: Publish the chart
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package charts/chat-agent --version "$version" --app-version "$version"
+          helm push "chat-agent-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"

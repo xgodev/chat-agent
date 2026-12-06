@@ -1,0 +1,9 @@
+apiVersion: v2
+name: chat-agent
+description: An AI agent (Claude or Gemini) in a company's chat, with the company's skill marketplace.
+type: application
+# Set from the git tag when the chart is published (.github/workflows/image.yml).
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/xgodev/chat-agent
+sources: [https://github.com/xgodev/chat-agent]
