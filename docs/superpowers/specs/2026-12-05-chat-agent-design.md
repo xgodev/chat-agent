@@ -115,7 +115,7 @@ that answers a question even when its words differ from the doc's.
   interface (`Embedder`), chosen in the indexer's config: the open voyage-4-nano (ONNX int8) on
   the indexer's CPU (no cloud API, the docs never leave the deployment), the Voyage API, Vertex
   AI, or any other provider as a new adapter, never a change in the core. **Why:** (2026-12-06)
-  João: "o rag tem que ser opcional e podemos usar o voyage, vertex etc".
+  João: the RAG must be optional and may use Voyage, Vertex and others.
 - The vectors are kept per model: changing the model re-embeds everything.
 - The vectors (and a local model, when used) sit on the indexer's volume, by the hash of each
   section, so a restart or a new marketplace commit only embeds what is new.
