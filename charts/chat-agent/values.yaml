@@ -1,0 +1,82 @@
+# Values of the chat-agent chart. Every CHAT_AGENT_* variable is in docs/configuration.md.
+
+image:
+  repository: ghcr.io/xgodev/chat-agent
+  # Empty: v<appVersion> of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Empty: the release's full name.
+  name: ""
+  # E.g. the Workload Identity of the Google service account.
+  annotations: {}
+
+# tenant.json, mounted at /etc/chat-agent/tenant.json in every pod.
+tenant:
+  # The tenant config itself (docs/configuration.md#tenantjson).
+  config: {}
+  # Or an existing ConfigMap with a tenant.json key; wins over config.
+  existingConfigMap: ""
+
+# Secret holding every key named by marketplace.tokenKey, chat.secretEnv and indexer.secretEnv.
+existingSecret: ""
+
+marketplace:
+  url: ""
+  ref: main
+  # Key in existingSecret with the read token of a private marketplace.
+  tokenKey: ""
+
+# Where the user tokens are kept: gcp-secret-manager, vault or kubernetes.
+tokenStore:
+  type: gcp-secret-manager
+  # kubernetes: namespace of the token Secrets; empty: the release namespace.
+  namespace: ""
+
+chat:
+  replicas: 1
+  # http or pubsub.
+  mode: http
+  port: 8080
+  # Extra variables: NAME: value.
+  env: {}
+  # Variables from existingSecret: NAME: key.
+  secretEnv: {}
+  resources: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Google Chat calls the chat instance over https (http mode only).
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+
+# The docs indexer (search_docs), one per company, shared by every chat instance.
+indexer:
+  enabled: false
+  port: 8080
+  env: {}
+  secretEnv: {}
+  resources: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  persistence:
+    size: 2Gi
+    storageClass: ""

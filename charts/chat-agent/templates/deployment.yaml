@@ -1,0 +1,78 @@
+{{- $kubernetesStore := eq .Values.tokenStore.type "kubernetes" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "chat-agent.fullname" . }}
+  labels:
+    {{- include "chat-agent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: chat
+spec:
+  replicas: {{ .Values.chat.replicas }}
+  selector:
+    matchLabels: {{- include "chat-agent.selector" (dict "root" . "component" "chat") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "chat-agent.selector" (dict "root" . "component" "chat") | nindent 8 }}
+      annotations:
+        checksum/tenant: {{ .Values.tenant | toJson | sha256sum }}
+        {{- with .Values.chat.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "chat-agent.serviceAccount" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # The agent user (uid 1001) may not reach the metadata server{{ if $kubernetesStore }} nor the cluster API{{ end }}.
+        - name: block-agent
+          image: {{ include "chat-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsUser: 0
+            capabilities: {add: [NET_ADMIN]}
+          command:
+            - sh
+            - -c
+            - >-
+              iptables -A OUTPUT -m owner --uid-owner 1001 -d 169.254.0.0/16 -j REJECT
+              {{- if $kubernetesStore }}
+              && iptables -A OUTPUT -m owner --uid-owner 1001 -d "$KUBERNETES_SERVICE_HOST" -j REJECT
+              {{- end }}
+      containers:
+        - name: chat-agent
+          image: {{ include "chat-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: {{ .Values.chat.port }}}
+          env:
+            - {name: PORT, value: {{ .Values.chat.port | quote }}}
+            - {name: CHAT_AGENT_MODE, value: {{ .Values.chat.mode | quote }}}
+            - {name: CHAT_AGENT_TOKEN_STORE, value: {{ .Values.tokenStore.type | quote }}}
+            {{- if and $kubernetesStore .Values.tokenStore.namespace }}
+            - {name: CHAT_AGENT_TOKEN_NAMESPACE, value: {{ .Values.tokenStore.namespace | quote }}}
+            {{- end }}
+            {{- if .Values.indexer.enabled }}
+            - {name: CHAT_AGENT_DOCS_URL, value: {{ printf "http://%s:%v" (include "chat-agent.indexer" .) .Values.indexer.port | quote }}}
+            {{- end }}
+            {{- with include "chat-agent.marketplaceEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- with include "chat-agent.extraEnv" (dict "root" . "env" .Values.chat.env "secretEnv" .Values.chat.secretEnv) | trim }}{{ . | nindent 12 }}{{ end }}
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}}
+          {{- with .Values.chat.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - {name: tenant, mountPath: /etc/chat-agent}
+      volumes:
+        - name: tenant
+          configMap: {name: {{ include "chat-agent.tenantConfigMap" . }}}
+      {{- with .Values.chat.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.chat.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.chat.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

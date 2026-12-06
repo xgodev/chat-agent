@@ -1,0 +1,28 @@
+{{- if eq .Values.tokenStore.type "kubernetes" }}
+# Whoever reads Secrets in this namespace reads every user token: keep it for the bot.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "chat-agent.fullname" . }}-tokens
+  namespace: {{ include "chat-agent.tokenNamespace" . }}
+  labels: {{- include "chat-agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "chat-agent.fullname" . }}-tokens
+  namespace: {{ include "chat-agent.tokenNamespace" . }}
+  labels: {{- include "chat-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "chat-agent.serviceAccount" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "chat-agent.fullname" . }}-tokens
+{{- end }}
