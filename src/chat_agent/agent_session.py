@@ -220,8 +220,11 @@ def _gemini(
     skills.mkdir(parents=True)
     (local / "settings.json").write_text(env.pop(GEMINI_SETTINGS_ENV, "{}"))
     for plugin in filter(None, env.pop(SKILLS_ENV, "").split(os.pathsep)):
+        folder = Path(plugin, "skills")
+        if not folder.is_dir():  # a plugin that only brings MCP servers
+            continue
         name = _plugin_name(Path(plugin))
-        for skill in sorted(Path(plugin, "skills").iterdir()):
+        for skill in sorted(folder.iterdir()):
             (skills / f"{name}-{skill.name}").symlink_to(skill)
     project = env.pop(GEMINI_PROJECT_ENV, "")
     if project:

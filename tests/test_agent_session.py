@@ -376,6 +376,17 @@ def test_a_gemini_question_without_skills_nor_settings_still_runs(
     assert seen["settings"] == {}
 
 
+def test_a_plugin_without_a_skills_folder_is_skipped(tmp_path: Path) -> None:
+    """A marketplace plugin that only brings MCP servers has no `skills/`."""
+    env = gemini_env(tmp_path)
+    mcp_only = tmp_path / "marketplace" / "plugins" / "mcp-only"
+    mcp_only.mkdir(parents=True)
+    env["CHAT_AGENT_SKILLS"] += os.pathsep + str(mcp_only)
+    assert run([], env, gemini_cli(tmp_path)) == 0
+    seen = json.loads((tmp_path / "visto.json").read_text())
+    assert set(seen["skills"]) == {"docs-billing", "docs-docs"}
+
+
 def test_the_gemini_cli_is_found_in_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
