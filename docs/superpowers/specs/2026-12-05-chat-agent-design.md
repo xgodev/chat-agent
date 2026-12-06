@@ -28,6 +28,10 @@ Customer names never appear in this repo (see `CLAUDE.md`).
   - **SaaS**: we host, many companies on the same deployment, billed monthly.
   - **Self-hosted**: the company runs it in its own cloud (e.g. Kubernetes).
   Same image; only configuration changes.
+- **Installed with a Helm chart.** The repo ships one chart that deploys everything a company
+  runs (chat instances, the optional indexer, service account, RBAC for the `kubernetes` token
+  store, tenant config), set only by values. It is published with each version tag, next to
+  the image. **Why:** (2026-12-06) João: "tem que ter chart helm".
 - **Channels are pluggable.** Google Chat first. The core must not know which channel a
   message came from, so Telegram, WhatsApp, Teams and Slack are new adapters, not core changes.
 - **AI engine is pluggable**: Claude (Agent SDK) and Gemini (Gemini CLI).
