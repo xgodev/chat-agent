@@ -13,6 +13,7 @@ import (
 	impl_downloader_e1a8262e "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/attachment/downloader"
 	impl_publisher_12907406 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/file/publisher"
 	impl_replier_0b83fd96 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/message/replier"
+	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
 	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
@@ -31,6 +32,7 @@ func ProvideModule() fx.Option {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/message/receiver.Provide",
 			impl_downloader_e1a8262e.DownloaderImplementationModule(),
 			impl_publisher_12907406.PublisherImplementationModule(),
+			gen_ai_e068d382.ProvideModule(),
 			impl_replier_0b83fd96.ReplierImplementationModule(),
 			impl_conversation_6f41a4f8.RepositoryImplementationModule(),
 			impl_credential_43fa1291.RepositoryImplementationModule(),

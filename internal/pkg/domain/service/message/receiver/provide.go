@@ -9,6 +9,7 @@ import (
 	"github.com/xgodev/chat-agent/internal/pkg/domain/repository/credential"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/repository/outbox"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/attachment/downloader"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/credential/login"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/credential/oauth"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/credential/refresh"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/file/publisher"
@@ -23,16 +24,16 @@ const refreshTimeout = 30 * time.Second
 // Provide provides the bot, the receiver behind the chat commands of the doors.
 //
 // The saved logins renew themselves when they expire (refresh), and the kinds an OAuth server
-// signs in to are read through the authorizer, which is nil when no kind uses OAuth.
+// signs in to are read through the authorizer; the AIs are signed in to with the logins, which is nil when no kind uses OAuth.
 // @Provide(name=bot, index=0)
 func Provide(command *entity.Command, answers answerer.Answerer, replies replier.Replier,
 	credentials credential.Repository, conversations conversation.Repository,
 	sent outbox.Repository, media downloader.Downloader, images publisher.Publisher,
-	authorizer *oauth.Service) message.Receiver {
+	logins map[string]login.Login, authorizer *oauth.Service) message.Receiver {
 	deps := Deps{
 		Command: command, Answerer: answers, Replier: replies,
 		Credentials:   refresh.New(credentials, command.Kinds(), &http.Client{Timeout: refreshTimeout}),
-		Conversations: conversations, Outbox: sent, Media: media, Images: images,
+		Conversations: conversations, Outbox: sent, Media: media, Images: images, Logins: logins,
 	}
 	if authorizer != nil {
 		deps.Credentials = authorizer.Wrap(deps.Credentials)

@@ -18,6 +18,7 @@ import (
 	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
 	gen_google_7dc85fc3 "github.com/xgodev/chat-agent/gen/internal/pkg/client/google"
+	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
 	gen_kubernetes_85cf2d6d "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/kubernetes"
 	gen_vault_9285e025 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/vault"
 	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
@@ -40,6 +41,8 @@ func Module() fx.Option {
 		impl_downloader_e1a8262e.DownloaderImplementationModule(),
 		impl_publisher_12907406.PublisherImplementationModule(),
 		gen_google_7dc85fc3.OptionsModule(),
+		gen_ai_e068d382.OptionsModule(),
+		gen_ai_e068d382.ProvideModule(),
 		impl_replier_0b83fd96.ReplierImplementationModule(),
 		impl_verifier_93a10466.VerifierImplementationModule(),
 		impl_conversation_6f41a4f8.RepositoryImplementationModule(),

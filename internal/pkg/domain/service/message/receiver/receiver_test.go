@@ -569,10 +569,10 @@ func TestWithSent(t *testing.T) {
 
 func TestProvide(t *testing.T) {
 	f := setup(t)
-	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, nil)
+	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, nil, nil)
 	assert.Equal(t, NoSync, bot.Receive(f.ctx, command(SyncCommand, "", true)).Text)
 	kinds := map[string]entity.CredentialKind{"jira": {OAuth: &entity.OAuthServer{}}}
 	authorizer := oauth.New(f.credentials, kinds, "https://bot", nil)
-	bot = Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, authorizer)
+	bot = Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, f.deps.Logins, authorizer)
 	assert.Same(t, authorizer, bot.(*receiver).Authorizer)
 }
