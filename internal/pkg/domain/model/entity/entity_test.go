@@ -1,0 +1,138 @@
+package entity_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
+)
+
+func TestIA(t *testing.T) {
+	assert.Equal(t, []string{"claude", "gemini"}, entity.IACredentials())
+	assert.Equal(t, "claude", entity.DefaultIA)
+
+	ia, ok := entity.PickIA("  Gemini ")
+	require.True(t, ok)
+	assert.Equal(t, "gemini", ia.Name)
+	_, ok = entity.PickIA("gpt")
+	assert.False(t, ok)
+
+	assert.Equal(t, "Your AI: claude (default). To switch, send /ia and the name: claude or gemini.",
+		entity.IAHelp(entity.IAs[0], true))
+	assert.Equal(t, "Your AI: gemini. To switch, send /ia and the name: claude or gemini.",
+		entity.IAHelp(entity.IAs[1], false))
+}
+
+func TestModel(t *testing.T) {
+	claude := entity.IAs[0]
+	model, ok := entity.PickModel(" Sonnet", claude)
+	assert.True(t, ok)
+	assert.Equal(t, "sonnet", model)
+	_, ok = entity.PickModel("pro", claude)
+	assert.False(t, ok)
+
+	owner, ok := entity.ModelOwner("FLASH")
+	require.True(t, ok)
+	assert.Equal(t, "gemini", owner.Name)
+	_, ok = entity.ModelOwner("gpt-5")
+	assert.False(t, ok)
+
+	assert.Equal(t, "Your model: opus (default). To switch, send /model and the name: opus, sonnet or haiku.",
+		entity.ModelHelp("opus", true, claude))
+	assert.Equal(t, "Your model: haiku. To switch, send /model and the name: opus, sonnet or haiku.",
+		entity.ModelHelp("haiku", false, claude))
+}
+
+func TestTokenCheck(t *testing.T) {
+	pattern := entity.TokenCheck{Pattern: regexp.MustCompile(`^(?:ab+)$`)}
+	assert.Empty(t, pattern.Problem(" abb "))
+	assert.Equal(t, "this does not look like the token the steps make.", pattern.Problem("x"))
+
+	file := entity.TokenCheck{Required: []string{"key"}, Equals: map[string]string{"type": "sa"}}
+	assert.Empty(t, file.Problem(`{"type": "sa", "key": "k"}`))
+	assert.Equal(t, entity.NotAFile, file.Problem("nope"))
+	assert.Equal(t, "this is not the file the steps make.", file.Problem(`[1]`))
+	assert.Equal(t, "this is not the file the steps make.", file.Problem(`{"type": "user"}`))
+	assert.Equal(t, entity.Incomplete, file.Problem(`{"type": "sa", "key": ""}`))
+
+	one := entity.TokenCheck{Required: []string{"key"}, Message: "paste the file."}
+	assert.Equal(t, "paste the file.", one.Problem("{}"))
+	assert.Empty(t, one.Problem(`{"key": 1}`))
+
+	for value, want := range map[string]string{
+		`{"key": null}`: entity.Incomplete, `{"key": false}`: entity.Incomplete,
+		`{"key": true}`: "", `{"key": 0}`: entity.Incomplete, `{"key": []}`: entity.Incomplete,
+		`{"key": [1]}`: "", `{"key": {}}`: entity.Incomplete, `{"key": {"a": 1}}`: "",
+	} {
+		assert.Equal(t, want, entity.TokenCheck{Required: []string{"key"}}.Problem(value), value)
+	}
+}
+
+func TestTokenRefresh(t *testing.T) {
+	refresh := entity.TokenRefresh{
+		URL: "https://example.com/token", Cookie: "session", Answer: "data.login",
+		Body: map[string]any{"token": "{refresh_token}", "list": []any{"x{refresh_token}", 1.0},
+			"nested": map[string]any{"a": "{refresh_token}"}, "n": 2.0},
+		Bare: regexp.MustCompile(`^(?:at-\w+)$`),
+	}
+	assert.Equal(t, map[string]any{"access_token": "a"},
+		refresh.Parse(`session=%7B%22access_token%22%3A%22a%22%7D`))
+	assert.Equal(t, map[string]any{"access_token": "at-1"}, refresh.Parse(" at-1 "))
+	assert.Nil(t, refresh.Parse("other"))
+	assert.Nil(t, refresh.Parse("{broken"))
+	assert.Nil(t, refresh.Parse(`{"access_token": 1}`))
+	assert.Nil(t, entity.TokenRefresh{}.Parse("at-1"))
+
+	assert.Equal(t, map[string]any{"token": "r", "list": []any{"xr", 1.0},
+		"nested": map[string]any{"a": "r"}, "n": 2.0}, refresh.Filled("r"))
+
+	assert.Equal(t, map[string]any{"access_token": "n"},
+		refresh.Renewed(map[string]any{"data": map[string]any{"login": `{"access_token": "n"}`}}))
+	assert.Equal(t, map[string]any{"access_token": "m"},
+		refresh.Renewed(map[string]any{"data": map[string]any{"login": map[string]any{"access_token": "m"}}}))
+	assert.Nil(t, refresh.Renewed(map[string]any{"data": map[string]any{"login": "{bad"}}))
+	assert.Nil(t, refresh.Renewed("text"))
+	assert.Equal(t, map[string]any{"access_token": "w"},
+		entity.TokenRefresh{}.Renewed(map[string]any{"access_token": "w"}))
+}
+
+func TestCredentialKind(t *testing.T) {
+	kinds := entity.Builtins("")
+	claude, gemini := kinds["claude"], kinds["gemini"]
+	assert.Empty(t, claude.Problem("anything"))
+	assert.Equal(t, entity.NotAFile, gemini.Problem("x"))
+	assert.Equal(t, entity.Incomplete, gemini.Problem(`{"access_token": "a"}`))
+	assert.Empty(t, gemini.Problem(`{"refresh_token": "r"}`))
+	assert.Equal(t, "*Use Claude*: sign in with your Claude account (it needs a Claude subscription).",
+		claude.LoginGuide())
+
+	guide := claude.Guide("")
+	assert.True(t, strings.HasPrefix(guide, "*Claude token (answers use your own Claude subscription)*\n1. Install"))
+	assert.True(t, strings.HasSuffix(guide,
+		"5. Here, in a private message to me, send /token claude followed by the token, like this: `/token claude sk-ant-oat...`"))
+	assert.Contains(t, gemini.Guide(""), "Open the terminal and run: `npx -y @google/gemini-cli`")
+
+	project := entity.Builtins("plan")["gemini"].Guide("")
+	assert.Contains(t, project, "`GOOGLE_CLOUD_PROJECT=plan npx -y @google/gemini-cli`")
+	assert.Contains(t, project, "`$env:GOOGLE_CLOUD_PROJECT=\"plan\"; npx -y @google/gemini-cli`")
+
+	oauth := entity.CredentialKind{Name: "docs", Title: "Docs", OAuth: &entity.OAuthServer{}}
+	assert.Equal(t, "*Docs*\n1. Open this link (only yours, valid for 1 hour) and authorize: https://l",
+		oauth.Guide("https://l"))
+}
+
+func TestCommand(t *testing.T) {
+	command := entity.Command{GeminiProject: "p", Tokens: map[string]entity.CredentialKind{"jira": {Name: "jira"}}}
+	kinds := command.Kinds()
+	assert.Len(t, kinds, 3)
+	assert.Equal(t, "jira", kinds["jira"].Name)
+
+	on := command.On("gemini", "pro")
+	assert.Equal(t, "gemini", on.IA)
+	assert.Equal(t, "pro", on.Model)
+	assert.Empty(t, command.IA)
+}

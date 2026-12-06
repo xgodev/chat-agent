@@ -4,26 +4,28 @@ How chat-agent answers a question, from the Chat event to the posted answer.
 
 ## Pieces
 
+Paths are under `internal/`.
+
 | Piece | Where | What it does |
 |---|---|---|
-| Door | `http.py`, `pubsub.py` | Receives the Google Chat event (`POST /` or a Pub/Sub pull) and turns it into a `ChatRequest` |
-| `WebhookService` | `domain/webhook_service.py` | Handles `/webhook`, hands everything else to `BotService` |
-| `BotService` | `domain/service.py` | Commands, credentials, subjects, attachments; acknowledges at once and answers later |
-| Agent chain | `domain/limited_agent.py`, `timed_agent.py`, `routed_agent.py` | Caps questions at once (`CHAT_AGENT_MAX_CONCURRENT`), caps each one's time (`CHAT_AGENT_QUESTION_TIMEOUT`), routes to the person's AI |
-| `SdkAgent` | `adapters/agent_sdk.py` | Runs Claude through the Claude Agent SDK |
-| `GeminiAgent` | `adapters/gemini_cli.py` | Runs the Gemini CLI |
-| `agent_session` | `agent_session.py` | Runs as the `agent` user: sets up one question's folder and environment, runs the CLI, deletes it all |
-| Ports | `domain/ports.py` | Interfaces the domain uses: `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent` |
-| Adapters | `adapters/` | Port implementations: token stores (Secret Manager, Vault, Kubernetes Secrets, picked in `adapters/token_stores.py`), GCS, Chat API, git marketplace, GitLab, docs index and its HTTP client (`adapters/remote_docs.py`), and in-memory ones for local mode (`adapters/local.py`) |
+| Doors | `app/chat-agent/rest/handler/event`, `app/chat-agent-pubsub/function/door` | Receive the Google Chat event (`POST /` or a Pub/Sub pull) and turn it into a request |
+| Webhook | `pkg/domain/service/webhook` | Handles `/webhook`; everything else goes to the receiver |
+| Receiver | `pkg/domain/service/message/receiver` | Commands, credentials, subjects, attachments; acknowledges at once and answers later |
+| Answerer chain | `pkg/domain/service/question/answerer/{limited,timed,routed,chain}` | Caps questions at once (`..._CHAIN_MAX__CONCURRENT`), caps each one's time (`..._CHAIN_QUESTION__TIMEOUT`), routes to the person's AI |
+| Claude, Gemini | `pkg/client/question/answerer/{claude,gemini}` | Run the Claude CLI or the Gemini CLI through the agent program |
+| Agent session | `pkg/domain/service/agent/session` (`agent-session`) | Runs as the `agent` user: sets up one question's folder and environment, runs the CLI, deletes it all |
+| MCP door | `pkg/domain/service/agent/mcp` | The bot's own tools (chat, docs, learning) as MCP servers on `/mcp/:server`, each call carrying a token of that question |
+| Repositories | `pkg/domain/repository` | Interfaces the domain uses: credentials, conversations, outbox |
+| Implementations | `pkg/datastore`, `pkg/client` | Token stores (Secret Manager, Vault, Kubernetes Secrets, memory), GCS, Chat API, git marketplace, GitLab, the docs embedders and the remote docs index, and the local ones (memory, log, anyone) |
 
-The domain imports no cloud library: a new store (a Vault in the cluster instead of Secret
-Manager, for example) is a new adapter of the same port, wired in `main.py`.
+The domain imports no cloud library: a new store (AWS Secrets Manager, for example) is a new
+implementation of the same interface, chosen by config ([adapters](configuration.md#adapters)).
 
 ## One question
 
 1. Chat sends the event. The HTTP door checks its Google Chat ID token
-   (`CHAT_AGENT_AUDIENCE`); the Pub/Sub door trusts the subscription.
-2. `BotService` reads the person's AI (`/ia`), model (`/model`) and saved tokens.
+   (`CLIENT_GOOGLE_AUDIENCE`); the Pub/Sub door trusts the subscription.
+2. The receiver reads the person's AI (`/ia`), model (`/model`) and saved tokens.
    - A required credential (`credentials` of the tenant, plus the AI login) missing: in
      private it answers with the steps and login buttons; in a space it asks to be
      called in private. No agent runs.
@@ -58,14 +60,14 @@ AI is never resumed by the other: switching AI starts a new session.
 
 ## Agent process
 
-Every question, on either AI, runs the agent CLI given by `CHAT_AGENT_AGENT_CLI`. In
-the image that is `/usr/local/bin/claude-agent`, which switches to the `agent` user and
-runs `chat-agent-session`.
+Every question, on either AI, runs the agent program given by
+`CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM`. In the image that is `/usr/local/bin/claude-agent`,
+which switches to the `agent` user and runs `agent-session`.
 
-`chat-agent-session`:
+`agent-session`:
 
-1. Removes the bot's own `CHAT_AGENT_*` settings (the marketplace token among them)
-   from the environment.
+1. Removes the bot's own settings (`INTERNAL_PKG_*`, `BOOST_*`, `CHAT_AGENT_*`; the
+   marketplace token among them) from the environment.
 2. Creates an empty folder for the question and copies there:
    - the instructions file (`CLAUDE.md` or `GEMINI.md`, see
      [configuration](configuration.md#instructions));
@@ -78,24 +80,23 @@ runs `chat-agent-session`.
 
 ### Claude
 
-`SdkAgent` calls the Claude Agent SDK with the tenant's `tools`, `max_turns`,
-`system_prompt` and the person's model, loading every plugin of the marketplace and of
-the installed dependency marketplaces. The bot's own tools (`send_message`,
-`search_docs`, the learning queue) are in-process MCP servers; `search_docs` sends each
-search to the [indexer](#docs-indexer).
+The Claude answerer runs the Claude CLI (`-p`, stream-json) with the tenant's `tools`,
+`max_turns`, `system_prompt` and the person's model, loading every plugin of the marketplace
+(`--plugin-dir`) and the user settings where the dependency plugins are installed. The bot's
+own tools (`send_message`, `search_docs`, the learning queue) reach it as MCP servers over
+HTTP on the pod's own port (`DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL`); `search_docs` sends
+each search to the [indexer](#docs-indexer).
 
 ### Gemini
 
-`GeminiAgent` runs the Gemini CLI (version pinned in the image) with
+The Gemini answerer runs the Gemini CLI (version pinned in the image) with
 `--approval-mode=yolo`:
 
 - The person's `oauth_creds.json` goes into a `HOME` of the question's own.
 - `GEMINI.md` gets the bot's instructions plus the tenant's `system_prompt` and the
   question's context.
 - Every skill of every plugin is linked in `.gemini/skills/` as `<plugin>-<skill>`.
-- The bot's tools reach the CLI as MCP servers over HTTP on `127.0.0.1`
-  (`/learn/mcp`, `/docs/mcp`, `/chat/mcp`), each call carrying a token of that
-  question.
+- The bot's tools reach the CLI through the same MCP door as Claude's.
 - With the tenant's `gemini_project`, `GOOGLE_CLOUD_PROJECT` is set to it (Gemini Code
   Assist plans answer only through their project).
 - `/model pro` runs `gemini-2.5-pro`: the CLI's own `pro` alias picks a 3.x preview
@@ -117,45 +118,42 @@ search to the [indexer](#docs-indexer).
 ## Docs indexer
 
 `search_docs` is answered by the indexer, a separate process (its own pod) shared by every
-chat instance of the company: the same image with `CHAT_AGENT_MODE=indexer`
-(`build_indexer` in `main.py`).
+chat instance of the company: the same image running `chat-agent-indexer`.
 
 ```mermaid
 flowchart LR
     subgraph chat["chat instances (any number)"]
         agent["agent: search_docs"]
-        remote["RemoteDocs"]
+        remote["remote docs client"]
     end
     subgraph indexer["indexer pod"]
         api["GET /docs/search"]
-        index["DocsIndex"]
+        index["docs index"]
         embedder["Embedder<br/>onnx | voyage | vertex"]
-        vol[("volume<br/>model + vectors.db")]
+        vol[("volume<br/>model + vectors")]
     end
     mkt[("Marketplace<br/>git repo")]
-    agent --> remote -->|CHAT_AGENT_DOCS_URL| api --> index --> vol
+    agent --> remote -->|CLIENT_DOCS_REMOTE_URL| api --> index --> vol
     index --> embedder
     indexer -->|clone every N min| mkt
     chat -->|clone every N min| mkt
 ```
 
 - The indexer keeps its own marketplace copy (git only, no plugin installed), embeds the
-  tenant's `docs_path` every new commit (checked every 60 s) and answers
+  tenant's `docs_path` every new commit (checked every minute) and answers
   `GET /docs/search` with each hit's file relative to `docs_path`. It also serves
   `GET /healthz`, nothing else.
-- The model is an `Embedder` (`name` and `embed(texts, task)`), chosen by
-  `CHAT_AGENT_DOCS_EMBEDDER` from the registry in `adapters/embedders.py`: the local ONNX
-  model, the Voyage AI API or Vertex AI. The vectors are kept by model name and section
+- The model is an embedder (`Name` and `Embed(texts, task)`), chosen by
+  `CLIENT_DOCS_EMBEDDER_NAME` in `pkg/client/docs/embedder`: the local ONNX model, the Voyage AI API or Vertex AI. The vectors are kept by model name and section
   hash, so another model embeds everything again.
-- A chat instance never loads the model. `RemoteDocs` asks the indexer and points each
+- A chat instance never loads the model. The remote docs client asks the indexer and points each
   hit at the file in the instance's own marketplace copy, since the indexer's folders do
-  not exist in the chat pod. Claude gets it as an in-process MCP server, Gemini through
-  `/docs/mcp` on `127.0.0.1`, as the other bot tools.
+  not exist in the chat pod. Both AIs get it through the MCP door, as the other bot tools.
 
 ## Background tasks
 
 | Task | Every | Started when |
 |---|---|---|
-| Marketplace refresh (`git ls-remote`, clone new commit, install dependencies) | `CHAT_AGENT_PLUGIN_REFRESH_MINUTES` | `CHAT_AGENT_MARKETPLACE_URL` set |
-| Docs index of a new commit (indexer only) | 60 s | `CHAT_AGENT_MODE=indexer` |
-| Closed learning items told to who asked | 5 min | `CHAT_AGENT_ISSUE_TOKEN` and `issues_project` set |
+| Marketplace refresh (`git ls-remote`, clone new commit, install dependencies) | `DOMAIN_SERVICE_MARKETPLACE_LOADER_REFRESH__EVERY` | `DOMAIN_SERVICE_MARKETPLACE_LOADER_URL` set |
+| Docs index of a new commit (indexer only) | `DOMAIN_SERVICE_DOCS_INDEXER_CHECK__EVERY` (1 min) | `chat-agent-indexer` |
+| Closed learning items told to who asked | `DOMAIN_SERVICE_LEARNING_CHECK__EVERY` (5 min) | `CLIENT_LEARNING_GITLAB_TOKEN` and `issues_project` set |

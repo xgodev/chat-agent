@@ -221,19 +221,22 @@ func TestEnvAndSecretEnvReachTheChatInstance(t *testing.T) {
 		`marketplace.url="https://git.example/acme/marketplace.git"`,
 		`marketplace.tokenKey="plugin-token"`,
 		`existingSecret="acme-secrets"`,
-		`chat.env={"CHAT_AGENT_AUDIENCE":"https://chat.acme.example/"}`,
-		`chat.secretEnv={"CHAT_AGENT_ISSUE_TOKEN":"issue-token"}`,
+		`chat.env={"INTERNAL_PKG_CLIENT_GOOGLE_AUDIENCE":"https://chat.acme.example/"}`,
+		`chat.secretEnv={"INTERNAL_PKG_CLIENT_LEARNING_GITLAB_TOKEN":"issue-token"}`,
 	), "Deployment", "acme-chat-agent"))
-	same(t, e["CHAT_AGENT_MARKETPLACE_URL"], `"https://git.example/acme/marketplace.git"`)
-	same(t, e["CHAT_AGENT_MARKETPLACE_REF"], `"main"`)
-	same(t, e["CHAT_AGENT_AUDIENCE"], `"https://chat.acme.example/"`)
-	same(t, e["CHAT_AGENT_MODE"], `"http"`)
-	same(t, e["CHAT_AGENT_ISSUE_TOKEN"], `{"secretKeyRef":{"name":"acme-secrets","key":"issue-token"}}`)
-	same(t, e["CHAT_AGENT_PLUGIN_TOKEN"], `{"secretKeyRef":{"name":"acme-secrets","key":"plugin-token"}}`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_URL"], `"https://git.example/acme/marketplace.git"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_REF"], `"main"`)
+	same(t, e["INTERNAL_PKG_CLIENT_GOOGLE_AUDIENCE"], `"https://chat.acme.example/"`)
+	same(t, e["BOOST_FACTORY_ECHO_PORT"], `"8080"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION"], `"secretmanager"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION"], `"chat"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_REPOSITORY_CONVERSATION_IMPLEMENTATION"], `"gcs"`)
+	same(t, e["INTERNAL_PKG_CLIENT_LEARNING_GITLAB_TOKEN"], `{"secretKeyRef":{"name":"acme-secrets","key":"issue-token"}}`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN"], `{"secretKeyRef":{"name":"acme-secrets","key":"plugin-token"}}`)
 }
 
 func TestSecretEnvWithoutAnExistingSecretRefusesToRender(t *testing.T) {
-	_, err := tryRender(`chat.secretEnv={"CHAT_AGENT_ISSUE_TOKEN":"issue-token"}`)
+	_, err := tryRender(`chat.secretEnv={"INTERNAL_PKG_CLIENT_LEARNING_GITLAB_TOKEN":"issue-token"}`)
 	if err == nil || !strings.Contains(err.Error(), "existingSecret") {
 		t.Errorf("want an error naming existingSecret, got %v", err)
 	}
@@ -251,18 +254,19 @@ func TestTheIndexerIsItsOwnDeploymentWithAVolume(t *testing.T) {
 	ix := find(t, docs, "Deployment", "acme-chat-agent-indexer")
 	same(t, at(ix, "spec", "strategy"), `{"type":"Recreate"}`)
 	e := env(ix)
-	same(t, e["CHAT_AGENT_MODE"], `"indexer"`)
-	same(t, e["CHAT_AGENT_DOCS_MODEL_DIR"], `"/data/docs-model"`)
+	same(t, at(container(ix), "args"), `["/usr/local/bin/chat-agent-indexer"]`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_DOCS_INDEXER_DIRECTORY"], `"/data/docs"`)
+	same(t, e["INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL__DIRECTORY"], `"/data/docs-model"`)
 	contains(t, at(container(ix), "volumeMounts"), `{"name":"data","mountPath":"/data"}`)
 	pvc := find(t, docs, "PersistentVolumeClaim", "acme-chat-agent-indexer")
 	same(t, at(pvc, "spec", "storageClassName"), `"fast"`)
 	same(t, at(pvc, "spec", "resources", "requests", "storage"), `"2Gi"`)
-	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["CHAT_AGENT_DOCS_URL"], `"http://acme-chat-agent-indexer:8080"`)
+	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["INTERNAL_PKG_CLIENT_DOCS_REMOTE_URL"], `"http://acme-chat-agent-indexer:8080"`)
 }
 
 func TestWithoutTheIndexerTheChatInstanceHasNoDocsURL(t *testing.T) {
-	if _, ok := env(find(t, render(t), "Deployment", "acme-chat-agent"))["CHAT_AGENT_DOCS_URL"]; ok {
-		t.Error("CHAT_AGENT_DOCS_URL set without an indexer")
+	if _, ok := env(find(t, render(t), "Deployment", "acme-chat-agent"))["INTERNAL_PKG_CLIENT_DOCS_REMOTE_URL"]; ok {
+		t.Error("the docs URL is set without an indexer")
 	}
 }
 
@@ -274,7 +278,7 @@ func TestKubernetesTokenStoreGetsItsRoleAndBlocksTheAPIForTheAgent(t *testing.T)
 	same(t, at(rb, "subjects"), `[{"kind":"ServiceAccount","name":"acme-chat-agent","namespace":"bots"}]`)
 	same(t, at(rb, "roleRef"), `{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"acme-chat-agent-tokens"}`)
 	d := find(t, docs, "Deployment", "acme-chat-agent")
-	same(t, env(d)["CHAT_AGENT_TOKEN_STORE"], `"kubernetes"`)
+	same(t, env(d)["INTERNAL_PKG_DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION"], `"kubernetes"`)
 	script, _ := at(d, "spec", "template", "spec", "initContainers", 0, "command", 2).(string)
 	if !strings.Contains(script, `-d "$KUBERNETES_SERVICE_HOST" -j REJECT`) {
 		t.Errorf("API not blocked for the agent: %q", script)
@@ -285,7 +289,7 @@ func TestKubernetesTokenStoreInAnotherNamespacePutsTheRoleThere(t *testing.T) {
 	docs := render(t, `tokenStore.type="kubernetes"`, `tokenStore.namespace="tokens"`)
 	same(t, at(find(t, docs, "Role", "acme-chat-agent-tokens"), "metadata", "namespace"), `"tokens"`)
 	same(t, at(find(t, docs, "RoleBinding", "acme-chat-agent-tokens"), "metadata", "namespace"), `"tokens"`)
-	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["CHAT_AGENT_TOKEN_NAMESPACE"], `"tokens"`)
+	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["INTERNAL_PKG_DATASTORE_CREDENTIAL_KUBERNETES_NAMESPACE"], `"tokens"`)
 }
 
 func TestOtherTokenStoresGetNoRole(t *testing.T) {
@@ -295,7 +299,7 @@ func TestOtherTokenStoresGetNoRole(t *testing.T) {
 			t.Errorf("rendered %s for vault", k)
 		}
 	}
-	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["CHAT_AGENT_TOKEN_STORE"], `"vault"`)
+	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["INTERNAL_PKG_DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION"], `"vault"`)
 }
 
 func TestIngressExposesTheChatInstanceOverHTTPS(t *testing.T) {
@@ -313,7 +317,33 @@ func TestPubSubModeHasNoService(t *testing.T) {
 	if kinds(docs)["Service/acme-chat-agent"] {
 		t.Error("a Service in pubsub mode")
 	}
-	same(t, env(find(t, docs, "Deployment", "acme-chat-agent"))["CHAT_AGENT_MODE"], `"pubsub"`)
+	d := find(t, docs, "Deployment", "acme-chat-agent")
+	c := container(d)
+	same(t, at(c, "args"), `["/usr/local/bin/chat-agent-pubsub"]`)
+	for _, key := range []string{"ports", "readinessProbe", "livenessProbe"} {
+		if _, ok := c.(map[string]any)[key]; !ok {
+			t.Errorf("no %s in pubsub mode: the pod serves /healthz and the MCP servers", key)
+		}
+	}
+	if env(d)["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL"] != "http://127.0.0.1:8080/mcp" {
+		t.Error("the MCP servers URL does not follow chat.port")
+	}
+}
+
+func TestAnUnknownModeRefusesToRender(t *testing.T) {
+	_, err := tryRender(`chat.mode="indexer"`)
+	if err == nil || !strings.Contains(err.Error(), "http or pubsub") {
+		t.Errorf("want an error naming the modes, got %v", err)
+	}
+}
+
+func TestAdaptersComeFromValues(t *testing.T) {
+	e := env(find(t, render(t, `adapters.conversations="memory"`, `adapters.verifier="anyone"`), "Deployment", "acme-chat-agent"))
+	same(t, e["INTERNAL_PKG_DOMAIN_REPOSITORY_CONVERSATION_IMPLEMENTATION"], `"memory"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_REQUEST_VERIFIER_IMPLEMENTATION"], `"anyone"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_REPOSITORY_OUTBOX_IMPLEMENTATION"], `"gcs"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_FILE_PUBLISHER_IMPLEMENTATION"], `"gcs"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION"], `"chat"`)
 }
 
 func TestProbesHitHealthz(t *testing.T) {

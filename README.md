@@ -65,17 +65,17 @@ flowchart LR
 
 | Component | What it does |
 |---|---|
-| Door (`http.py`, `pubsub.py`) | Receives the Google Chat event: `POST /` checked against Chat's ID token, or pulled from a Pub/Sub subscription (no public endpoint). |
-| `BotService` (`domain/service.py`) | Commands, the person's AI/model/tokens, subjects and attachments. Answers `...` at once (Chat waits ~30 s) and the real answer later. |
-| Agent chain (`domain/*_agent.py`) | Caps questions at once (`CHAT_AGENT_MAX_CONCURRENT`), caps each one's time (`CHAT_AGENT_QUESTION_TIMEOUT`), routes to Claude or Gemini. |
-| `SdkAgent` / `GeminiAgent` (`adapters/`) | Run the Claude Agent SDK or the Gemini CLI with every marketplace skill and the bot's tools. |
-| `chat-agent-session` (`agent_session.py`) | Runs as the `agent` user: an empty folder per question, the person's tokens, gcloud/kubectl/git set up, the saved session; deletes it all at the end. |
-| Marketplace (`adapters/git_marketplace.py`, `cli_plugins.py`) | Follows the marketplace branch, clones each new commit, installs the plugins it depends on. |
-| Ports (`domain/ports.py`) | `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent`. Secret Manager, Vault, Kubernetes Secrets and GCS are adapters; another store is another adapter. |
+| Doors (`chat-agent`, `chat-agent-pubsub`) | Receive the Google Chat event: `POST /` checked against Chat's ID token, or pulled from a Pub/Sub subscription (no public endpoint). |
+| Receiver (`domain/service/message/receiver`) | Commands, the person's AI/model/tokens, subjects and attachments. Answers `...` at once (Chat waits ~30 s) and the real answer later. |
+| Answerer chain (`domain/service/question/answerer`) | Caps questions at once (`..._CHAIN_MAX__CONCURRENT`), caps each one's time (`..._CHAIN_QUESTION__TIMEOUT`), routes to Claude or Gemini. |
+| Claude / Gemini (`client/question/answerer`) | Run the Claude CLI or the Gemini CLI with every marketplace skill and the bot's tools (an MCP door on the pod's own port). |
+| `agent-session` (`domain/service/agent/session`) | Runs as the `agent` user: an empty folder per question, the person's tokens, gcloud/kubectl/git set up, the saved session; deletes it all at the end. |
+| Marketplace (`domain/service/marketplace`, `datastore/marketplace/git`) | Follows the marketplace branch, clones each new commit, installs the plugins it depends on. |
+| Repositories (`domain/repository`) | Credentials, conversations, outbox. Secret Manager, Vault, Kubernetes Secrets and GCS are implementations chosen by config; another store is another implementation. |
 
 The `agent` user never gets the pod's cloud identity: the pod's iptables refuses it the metadata
-server, the switch to it drops every capability, and the bot strips its own `CHAT_AGENT_*` settings
-(the marketplace token among them) from the agent's environment.
+server, the switch to it drops every capability, and the bot strips its own settings
+(`INTERNAL_PKG_*`, `BOOST_*`, `CHAT_AGENT_*`; the marketplace token among them) from the agent's environment.
 
 ### A question, end to end
 
@@ -139,20 +139,20 @@ sequenceDiagram
     participant H as agent HOME
     participant I as indexer pod
 
-    loop every CHAT_AGENT_PLUGIN_REFRESH_MINUTES (or /sync)
+    loop every MARKETPLACE_LOADER_REFRESH__EVERY (or /sync)
         B->>M: git ls-remote <ref>
         alt new commit
             B->>M: clone --depth 1 into its own folder
             B->>H: install / update dependency plugins
         end
     end
-    loop every 60 s
+    loop every minute
         I->>I: embed new sections of docs_path (its own marketplace copy)
     end
 ```
 
 The bot keeps the current and the previous commit, so a running question keeps its folder. A
-private repository takes `CHAT_AGENT_PLUGIN_TOKEN`, sent as a git header through the environment,
+private repository takes `INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN`, sent as a git header through the environment,
 never in a URL, command line or log.
 
 ```
@@ -194,9 +194,9 @@ Besides the tenant's `tools` (`Skill`, `Read`, `Bash`, ...) and every marketplac
 | Tool | When | What it does |
 |---|---|---|
 | `send_message` | always | Posts to a person or space for the asker. |
-| `search_docs` | `CHAT_AGENT_DOCS_URL` + `docs_path` | Finds sections of the company's markdown docs (local voyage-4-nano ONNX by default, or Voyage AI / Vertex AI, in the indexer pod shared by all chat instances). |
-| `search`, `record` | `CHAT_AGENT_ISSUE_TOKEN` + `issues_project` | The learning queue in GitLab. |
-| Browser (Playwright MCP) | `CHAT_AGENT_BROWSER_MCP` | Headless Chromium, in-memory profile, only `allowed_sites` plus the sites the marketplace mentions. |
+| `search_docs` | `INTERNAL_PKG_CLIENT_DOCS_REMOTE_URL` + `docs_path` | Finds sections of the company's markdown docs (local voyage-4-nano ONNX by default, or Voyage AI / Vertex AI, in the indexer pod shared by all chat instances). |
+| `search`, `record` | `INTERNAL_PKG_CLIENT_LEARNING_GITLAB_TOKEN` + `issues_project` | The learning queue in GitLab. |
+| Browser (Playwright MCP) | `INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` (set in the image) | Headless Chromium, in-memory profile, only `allowed_sites` plus the sites the marketplace mentions. |
 
 ## Chat commands
 
@@ -242,29 +242,33 @@ one line of config. Unknown fields or token names refuse the start. Every field:
 docker build -t chat-agent .
 ```
 
-The image carries the bot plus what skills run: Claude Agent SDK, Gemini CLI, Playwright MCP on
+The image carries the bot (Go) plus what skills run: Claude CLI, Gemini CLI, Playwright MCP on
 Chromium, git, Node, Java/Maven, Go, helm, kubectl, gcloud, ripgrep, jq, Graphviz, matplotlib,
 openpyxl, python-docx. Helm chart, Google Cloud permissions and the Chat app setup:
 [install](docs/install.md).
 
 | Config | Default |
 |---|---|
-| Marketplace | `CHAT_AGENT_MARKETPLACE_URL` (+ `_REF` = `main`, `CHAT_AGENT_PLUGIN_TOKEN`) |
-| Tenant file | `CHAT_AGENT_TENANT_FILE` = `/etc/chat-agent/tenant.json` in the image |
-| Events | `CHAT_AGENT_MODE` = `http` (+ `CHAT_AGENT_AUDIENCE`); `pubsub` (+ `CHAT_AGENT_SUBSCRIPTION`) |
-| User tokens | `CHAT_AGENT_TOKEN_STORE` = `gcp-secret-manager` (+ `CHAT_AGENT_TOKEN_PROJECT`); `vault` (+ `CHAT_AGENT_VAULT_ADDR`, `CHAT_AGENT_VAULT_TOKEN_FILE`); `kubernetes` ([token stores](docs/configuration.md#token-stores)) |
-| History, images, files | `CHAT_AGENT_HISTORY_BUCKET` (unset: nothing remembered, no images or files) |
-| Questions at once / time | `CHAT_AGENT_MAX_CONCURRENT` = `4`, `CHAT_AGENT_QUESTION_TIMEOUT` = `120` s |
+Every name below starts with `INTERNAL_PKG_` ([configuration](docs/configuration.md)).
+
+| Config | Default |
+|---|---|
+| Marketplace | `DOMAIN_SERVICE_MARKETPLACE_LOADER_URL` (+ `_REF` = `main`, `_TOKEN`) |
+| Tenant file | `DOMAIN_SERVICE_TENANT_LOADER_FILE` = `/etc/chat-agent/tenant.json` in the image |
+| Events | `chat-agent` (HTTP, + `CLIENT_GOOGLE_AUDIENCE`); `chat-agent-pubsub` (+ boost's subscription settings) |
+| User tokens | `DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION` = `secretmanager` (+ `CLIENT_GOOGLE_TOKEN__PROJECT`); `vault` (+ `DATASTORE_CREDENTIAL_VAULT_ADDRESS`, `_TOKEN__FILE`); `kubernetes` ([token stores](docs/configuration.md#token-stores)) |
+| History, images, files | `CLIENT_GOOGLE_BUCKET` with the `gcs` [adapters](docs/configuration.md#adapters) |
+| Questions at once / time | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` = `4`, `_QUESTION__TIMEOUT` = `2m` |
 
 ### Without Google Cloud (local)
 
 ```bash
-uv sync
-CHAT_AGENT_LOCAL=1 CHAT_AGENT_MARKETPLACE_ROOT=/path/to/marketplace \
-CHAT_AGENT_TENANT_FILE=/path/to/tenant.json uv run chat-agent
+INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_ROOT=/path/to/marketplace \
+INTERNAL_PKG_DOMAIN_SERVICE_TENANT_LOADER_FILE=/path/to/tenant.json go run ./cmd/chat-agent
 ```
 
-Replies go to the log; tokens and subjects stay in memory. Send an event:
+The default adapters are local: replies go to the log, tokens and subjects stay in memory, and
+without an agent program the bot echoes the question. Send an event:
 
 ```bash
 curl -X POST localhost:8080/ -H "Content-Type: application/json" -d '{
@@ -283,22 +287,24 @@ curl -X POST localhost:8080/ -H "Content-Type: application/json" -d '{
 | `POST /` | Google Chat events (HTTP mode) |
 | `POST /webhook` | Messages from other systems (HTTP mode): 200, 400, 401, 404, 502, 503 |
 | `GET /bot.png` | The Chat app avatar |
-| `GET /healthz` | `{"status": "ok"}` |
-| `/learn/mcp`, `/docs/mcp`, `/chat/mcp` | The bot's MCP servers for the Gemini CLI, on `127.0.0.1` only |
+| `GET /oauth/callback` | Where the OAuth logins of the `oauth` tokens come back (HTTP mode) |
+| `GET /healthz` | `{"status": "ok"}` (also in Pub/Sub mode) |
+| `POST /mcp/:server` | The bot's MCP servers (`chat`, `docs`, `learn`) for the agent's CLI, each call with a token of its question (also in Pub/Sub mode) |
 
 ## Develop
 
 ```bash
-uv sync
-uv run ruff check && uv run ruff format --check && uv run mypy src tests && uv run pytest
+go generate ./...
+gofmt -l . && go vet ./...
+go test -race -coverpkg=./internal/... ./...
 ```
 
-Python 3.12+, [uv](https://docs.astral.sh/uv/), mypy strict, 100% test coverage.
+Go on [boost](https://github.com/xgodev/boost), 100% test coverage ([development](docs/development.md)).
 
-Layout: `src/chat_agent/domain` (rules and ports, no cloud library), `src/chat_agent/adapters`
-(Chat, Secret Manager, GCS, Pub/Sub, git, GitLab, the agent CLIs, the docs index),
-`main.py` (wiring), `config.py` (env vars), `agent_session.py` (the agent side), `docker/` (the
-user switch and browser wrappers).
+Layout: `internal/pkg/domain` (rules and repositories, no cloud library), `internal/pkg/datastore`
+and `internal/pkg/client` (Chat, Secret Manager, Vault, Kubernetes, GCS, git, GitLab, the agent
+CLIs, the docs embedders), `internal/app` (the handlers of each program), `gen/` and `cmd/`
+(generated wiring and mains), `docker/` (the user switch and browser wrappers).
 
 Everything in the repo is in English; the agent answers in the language the person writes in. No
 company is named anywhere in the repo: companies exist only as tenant config.

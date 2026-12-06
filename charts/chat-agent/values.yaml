@@ -1,4 +1,4 @@
-# Values of the chat-agent chart. Every CHAT_AGENT_* variable is in docs/configuration.md.
+# Values of the chat-agent chart. Every variable is in docs/configuration.md.
 
 image:
   repository: ghcr.io/xgodev/chat-agent
@@ -33,15 +33,32 @@ marketplace:
   # Key in existingSecret with the read token of a private marketplace.
   tokenKey: ""
 
-# Where the user tokens are kept: gcp-secret-manager, vault or kubernetes.
+# Where the user tokens are kept: secretmanager (Google Cloud), vault or kubernetes.
 tokenStore:
-  type: gcp-secret-manager
+  type: secretmanager
   # kubernetes: namespace of the token Secrets; empty: the release namespace.
   namespace: ""
 
+# The adapters of the chat instance (docs/configuration.md#adapters).
+adapters:
+  # Conversations and the outbox: gcs or memory.
+  conversations: gcs
+  outbox: gcs
+  # The answer's files: gcs or none.
+  publisher: gcs
+  # The message's attachments: chat or none.
+  downloader: chat
+  # Where replies go: chat or log.
+  replier: chat
+  # Who may call the HTTP door: chat (Google Chat's ID token) or anyone.
+  verifier: chat
+
 chat:
   replicas: 1
-  # http or pubsub.
+  # http (Google Chat calls the pod) or pubsub (the pod pulls a subscription: set
+  # BOOST_BOOTSTRAP_FUNCTION_ADAPTER_PUBSUB_SUBSCRIPTIONS and
+  # BOOST_FACTORY_GCP_PUBSUB_API__OPTIONS_PROJECT__ID in env). Both serve /healthz and the
+  # agent's MCP servers on port, inside the pod; only http gets a Service.
   mode: http
   port: 8080
   # Extra variables: NAME: value.

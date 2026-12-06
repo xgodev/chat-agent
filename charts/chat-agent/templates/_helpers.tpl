@@ -60,11 +60,11 @@ app.kubernetes.io/component: {{ .component }}
 {{/* The marketplace variables both kinds of pod need. */}}
 {{- define "chat-agent.marketplaceEnv" -}}
 {{- with .Values.marketplace.url }}
-- {name: CHAT_AGENT_MARKETPLACE_URL, value: {{ . | quote }}}
+- {name: INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_URL, value: {{ . | quote }}}
 {{- end }}
-- {name: CHAT_AGENT_MARKETPLACE_REF, value: {{ .Values.marketplace.ref | quote }}}
+- {name: INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_REF, value: {{ .Values.marketplace.ref | quote }}}
 {{- with .Values.marketplace.tokenKey }}
-{{- include "chat-agent.secretVar" (dict "root" $ "name" "CHAT_AGENT_PLUGIN_TOKEN" "key" .) }}
+{{- include "chat-agent.secretVar" (dict "root" $ "name" "INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN" "key" .) }}
 {{- end }}
 {{- end -}}
 

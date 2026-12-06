@@ -4,6 +4,17 @@
 FROM golang:1 AS go
 RUN cd /usr/local/go && rm -rf test api doc misc && find . -type d -name testdata -prune -exec rm -rf {} +
 
+# The bot's programs: chat-agent (HTTP door), chat-agent-pubsub (Pub/Sub door),
+# chat-agent-indexer (docs index) and agent-session (the CLI of each question). cgo: the
+# indexer opens onnxruntime.
+FROM golang:1 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/ \
+        ./cmd/chat-agent ./cmd/chat-agent-pubsub ./cmd/chat-agent-indexer ./cmd/agent-session
+
 FROM python:3.12-slim
 
 # Debian security fixes (a CVE scan blocks HIGH CVEs of the base image) and the tools:
@@ -40,29 +51,33 @@ RUN curl -fsSL -o /usr/local/bin/kubectl \
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=golangci/golangci-lint:latest /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 COPY --from=alpine/helm:latest /usr/bin/helm /usr/local/bin/helm
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV PATH=/usr/local/go/bin:/home/agent/go/bin:$PATH
 
 # Headless browser of the questions: Playwright's MCP over the apt Chromium.
 RUN npm install -g @playwright/mcp@0.0.86 && npm cache clean --force && playwright-mcp --version
 
 # Charts and diagrams (PNG in the chat card), Excel and Word (bucket link): matplotlib on
-# the image's Python (the agent's, outside the bot's venv); Graphviz's `dot` comes from the
-# apt above.
+# the image's Python, for the skills; Graphviz's `dot` comes from the apt above.
 RUN pip install --no-cache-dir matplotlib openpyxl python-docx \
     && find /usr/local/lib/python3.12/site-packages -type d -name tests -prune -exec rm -rf {} + \
     && rm -rf /usr/local/lib/python3.12/site-packages/matplotlib/mpl-data/sample_data \
     && python3 -c "import matplotlib, openpyxl, docx"
 
+# Claude CLI: answers each question (agent-session runs it as the agent user).
+RUN npm install -g @anthropic-ai/claude-code@2.1.337 && npm cache clean --force && claude --version
+
 # Gemini CLI: answers whoever picked /ia gemini, with the same skills.
 RUN npm install -g @google/gemini-cli@0.71.1 && npm cache clean --force && gemini --version
 
-WORKDIR /app
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
-COPY README.md ./
-COPY src ./src
-RUN uv sync --frozen --no-dev
+# onnxruntime of the indexer's docs model: the C library inside the official wheel.
+ARG ONNXRUNTIME_WHEEL=https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl
+ARG ONNXRUNTIME_SHA256=99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8
+RUN curl -fsSL -o /tmp/ort.whl "$ONNXRUNTIME_WHEEL" \
+    && echo "$ONNXRUNTIME_SHA256  /tmp/ort.whl" | sha256sum -c - \
+    && unzip -p /tmp/ort.whl 'onnxruntime/capi/libonnxruntime.so.*' > /usr/lib/libonnxruntime.so \
+    && rm /tmp/ort.whl && test -s /usr/lib/libonnxruntime.so
+
+COPY --from=build /out/ /usr/local/bin/
 
 # bot (1000) runs the bot; agent (1001) runs the CLI of each question. The pod's iptables
 # (an initContainer of the manifest, using this image) refuses the metadata server to the
@@ -78,12 +93,13 @@ COPY docker/browser-mcp /usr/local/bin/browser-mcp
 USER bot
 
 # The tenant file comes from the operator (a mounted file), never from the image.
-ENV CHAT_AGENT_TENANT_FILE=/etc/chat-agent/tenant.json \
-    CHAT_AGENT_AGENT_CLI=/usr/local/bin/claude-agent \
-    CHAT_AGENT_BROWSER_MCP=/usr/local/bin/browser-mcp \
-    PORT=8080
+ENV INTERNAL_PKG_DOMAIN_SERVICE_TENANT_LOADER_FILE=/etc/chat-agent/tenant.json \
+    INTERNAL_PKG_CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM=/usr/local/bin/claude-agent \
+    INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER=/usr/local/bin/browser-mcp
 EXPOSE 8080
 # tini as PID 1: it waits on the orphans (CLI, python3, chromium of each question) the
 # kernel re-parents to PID 1 and forwards SIGTERM to the bot; without it they turn zombies.
+# The Pub/Sub door and the indexer are the same image with chat-agent-pubsub or
+# chat-agent-indexer as the command.
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["/app/.venv/bin/chat-agent"]
+CMD ["/usr/local/bin/chat-agent"]
