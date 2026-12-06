@@ -7,10 +7,12 @@ import (
 
 	"go.uber.org/fx"
 
-	gen_log_b06cba39 "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/log"
-	gen_memory_8bd07d87 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/conversation/memory"
-	gen_memory_cce73fbd "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/memory"
-	gen_memory_2b4dbdcb "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/outbox/memory"
+	impl_conversation_6f41a4f8 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/repository/conversation"
+	impl_credential_43fa1291 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/repository/credential"
+	impl_outbox_1d9199f4 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/repository/outbox"
+	impl_downloader_e1a8262e "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/attachment/downloader"
+	impl_publisher_12907406 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/file/publisher"
+	impl_replier_0b83fd96 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/message/replier"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	src_receiver_c3bdff5d "github.com/xgodev/chat-agent/internal/pkg/domain/service/message/receiver"
@@ -26,10 +28,12 @@ func ProvideModule() fx.Option {
 
 	ProvideOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/message/receiver.Provide",
-			gen_log_b06cba39.NewModule(),
-			gen_memory_8bd07d87.NewModule(),
-			gen_memory_cce73fbd.NewModule(),
-			gen_memory_2b4dbdcb.NewModule(),
+			impl_downloader_e1a8262e.DownloaderImplementationModule(),
+			impl_publisher_12907406.PublisherImplementationModule(),
+			impl_replier_0b83fd96.ReplierImplementationModule(),
+			impl_conversation_6f41a4f8.RepositoryImplementationModule(),
+			impl_credential_43fa1291.RepositoryImplementationModule(),
+			impl_outbox_1d9199f4.RepositoryImplementationModule(),
 			gen_chain_00e5ee79.NewModule(),
 			gen_loader_c73ad2a9.NewModule(),
 			fx.Provide(fx.Annotate(src_receiver_c3bdff5d.Provide, fx.ResultTags(`name:"bot"`))),

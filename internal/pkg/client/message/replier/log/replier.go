@@ -14,6 +14,7 @@ type service struct{}
 
 // New provides the log replier.
 // @Provide(index=0)
+// @Default
 func New() replier.Replier {
 	return service{}
 }

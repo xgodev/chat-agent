@@ -568,6 +568,6 @@ func TestWithSent(t *testing.T) {
 
 func TestProvide(t *testing.T) {
 	f := setup(t)
-	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox)
+	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil)
 	assert.Equal(t, NoSync, bot.Receive(f.ctx, command(SyncCommand, "", true)).Text)
 }

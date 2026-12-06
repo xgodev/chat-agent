@@ -15,6 +15,7 @@ type memory struct {
 
 // New returns an empty outbox.
 // @Provide(index=0)
+// @Default
 func New() outbox.Repository {
 	return &memory{sent: map[string][]string{}}
 }

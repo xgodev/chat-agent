@@ -11,6 +11,7 @@ type service struct{}
 
 // New provides the verifier that accepts everything.
 // @Provide(index=0)
+// @Default
 func New() verifier.Verifier {
 	return service{}
 }

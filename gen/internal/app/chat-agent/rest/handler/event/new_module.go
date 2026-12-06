@@ -7,8 +7,8 @@ import (
 
 	"go.uber.org/fx"
 
-	gen_log_b06cba39 "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/log"
-	gen_anyone_dbaa0cac "github.com/xgodev/chat-agent/gen/internal/pkg/client/request/verifier/anyone"
+	impl_replier_0b83fd96 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/message/replier"
+	impl_verifier_93a10466 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/request/verifier"
 	gen_command_166853a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/webhook/command"
 	src_event_db8e1835 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/event"
 )
@@ -23,8 +23,8 @@ func NewModule() fx.Option {
 
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/event.New",
-			gen_log_b06cba39.NewModule(),
-			gen_anyone_dbaa0cac.NewModule(),
+			impl_replier_0b83fd96.ReplierImplementationModule(),
+			impl_verifier_93a10466.VerifierImplementationModule(),
 			gen_command_166853a9.NewModule(),
 			fx.Provide(src_event_db8e1835.New),
 		)

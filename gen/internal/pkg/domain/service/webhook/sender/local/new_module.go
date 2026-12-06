@@ -7,9 +7,9 @@ import (
 
 	"go.uber.org/fx"
 
-	gen_log_b06cba39 "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/log"
-	gen_memory_cce73fbd "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/memory"
-	gen_memory_2b4dbdcb "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/outbox/memory"
+	impl_credential_43fa1291 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/repository/credential"
+	impl_outbox_1d9199f4 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/repository/outbox"
+	impl_replier_0b83fd96 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/message/replier"
 	src_local_3656be82 "github.com/xgodev/chat-agent/internal/pkg/domain/service/webhook/sender/local"
 )
 
@@ -23,9 +23,9 @@ func NewModule() fx.Option {
 
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/webhook/sender/local.New",
-			gen_log_b06cba39.NewModule(),
-			gen_memory_cce73fbd.NewModule(),
-			gen_memory_2b4dbdcb.NewModule(),
+			impl_replier_0b83fd96.ReplierImplementationModule(),
+			impl_credential_43fa1291.RepositoryImplementationModule(),
+			impl_outbox_1d9199f4.RepositoryImplementationModule(),
 			fx.Provide(src_local_3656be82.New),
 		)
 	})

@@ -22,6 +22,7 @@ type memory struct {
 
 // New returns an empty store.
 // @Provide(index=0)
+// @Default
 func New() conversation.Repository {
 	return &memory{now: time.Now, saved: map[key]entity.Saved{}}
 }

@@ -19,6 +19,7 @@ type memory struct {
 
 // New returns an empty store.
 // @Provide(index=0)
+// @Default
 func New() credential.Repository {
 	return &memory{tokens: map[key]string{}}
 }
