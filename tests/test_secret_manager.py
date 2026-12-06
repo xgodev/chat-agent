@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from chat_agent.adapters.secret_manager import SecretManagerCredentials
+from chat_agent.adapters.secret_manager import SecretManagerCredentials, open_store
+from chat_agent.config import ConfigError
 from chat_agent.domain.ports import CredentialError
 from tests.conftest import USER
 
@@ -102,3 +103,17 @@ async def test_save_raises_on_http_errors(responses: list[FakeResponse]) -> None
         await SecretManagerCredentials(session, "p", "acme", 5.0).save(
             USER, "claude", "sk-new"
         )
+
+
+async def test_open_store_reads_the_project_from_the_config() -> None:
+    session = FakeSession([FakeResponse(404)])
+    store = open_store(
+        {"CHAT_AGENT_TOKEN_PROJECT": "p"}, "acme", 5.0, session_factory=lambda: session
+    )
+    assert await store.get(USER, "claude") is None
+    assert session.calls[0][1] == f"{API}/secrets/{SECRET}/versions/latest:access"
+
+
+def test_open_store_requires_the_project() -> None:
+    with pytest.raises(ConfigError, match="CHAT_AGENT_TOKEN_PROJECT is required"):
+        open_store({}, "acme", 5.0, session_factory=lambda: FakeSession([]))

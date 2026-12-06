@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -45,11 +45,9 @@ from chat_agent.adapters.pubsub_subscriber import (
     SubscriberClient,
     default_subscriber_client,
 )
-from chat_agent.adapters.secret_manager import (
-    SecretManagerCredentials,
-    default_secrets_session,
-)
-from chat_agent.config import ConfigError, Mode, Settings
+from chat_agent.adapters.secret_manager import default_secrets_session
+from chat_agent.adapters.token_stores import TOKEN_STORES, TokenStore
+from chat_agent.config import TOKEN_STORE_ENV, ConfigError, Mode, Settings
 from chat_agent.domain.command import Command, load_catalog
 from chat_agent.domain.limited_agent import LimitedAgent
 from chat_agent.domain.plugins import refresh_every
@@ -96,7 +94,7 @@ def build_app(
     settings: Settings,
     session_factory: Callable[[str | None], Any] = default_session,
     cli: Cli | None = None,
-    secrets_session_factory: Callable[[], Any] = default_secrets_session,
+    token_stores: Mapping[str, TokenStore] = TOKEN_STORES,
     subscriber_client_factory: Callable[
         [], SubscriberClient
     ] = default_subscriber_client,
@@ -106,8 +104,8 @@ def build_app(
     oauth_session_factory: Callable[[], Any] = requests.Session,
 ) -> FastAPI:
     """Local mode logs answers, skips auth and keeps tokens and subjects in memory;
-    otherwise Chat API, users' tokens in Secret Manager and, with a history bucket,
-    subjects in GCS.
+    otherwise Chat API, users' tokens in the store `CHAT_AGENT_TOKEN_STORE` names and,
+    with a history bucket, subjects in GCS.
 
     HTTP mode serves `POST /` with Google Chat auth; Pub/Sub mode pulls the events from
     the subscription and serves only `GET /healthz`. With a public URL and `oauth`
@@ -136,13 +134,8 @@ def build_app(
             outbox = GcsOutbox(
                 storage, settings.history_bucket, tenant.name, settings.chat_timeout
             )
-        if settings.token_project is None:
-            raise ConfigError("no token project configured")
-        credentials = SecretManagerCredentials(
-            secrets_session_factory(),
-            settings.token_project,
-            tenant.name,
-            settings.chat_timeout,
+        credentials = _token_store(settings, token_stores)(
+            settings.token_store_env, tenant.name, settings.chat_timeout
         )
         chat_session = session_factory(settings.chat_service_account)
         replier = ChatApiReplier(chat_session, settings.chat_timeout)
@@ -327,6 +320,16 @@ def _learned(notice: Checker | None) -> Lifespan | None:
             await task
 
     return lifespan
+
+
+def _token_store(settings: Settings, stores: Mapping[str, TokenStore]) -> TokenStore:
+    store = stores.get(settings.token_store)
+    if store is None:
+        names = ", ".join(stores)
+        raise ConfigError(
+            f"{TOKEN_STORE_ENV} must be one of {names}, got {settings.token_store!r}"
+        )
+    return store
 
 
 def _logins(session: Any, credentials: Credentials, timeout: float) -> dict[str, Login]:

@@ -91,7 +91,7 @@ account:
 
 | Resource | Setting | What the account needs |
 |---|---|---|
-| Secret Manager in one project | `CHAT_AGENT_TOKEN_PROJECT` | Create secrets, add versions and read them (each user token is a secret) |
+| Secret Manager in one project (token store `gcp-secret-manager`, the default) | `CHAT_AGENT_TOKEN_PROJECT` | Create secrets, add versions and read them (each user token is a secret) |
 | A GCS bucket (optional) | `CHAT_AGENT_HISTORY_BUCKET` | Read, write and delete objects |
 | A service account that signs links (optional) | `CHAT_AGENT_IMAGE_SIGNER` | The pod account may call its `signBlob` (Service Account Token Creator); it reads the bucket |
 | The Chat app's service account (optional) | `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | The pod account may impersonate it (Service Account Token Creator) |
@@ -99,7 +99,7 @@ account:
 
 What the bot stores:
 
-- Secrets `chat-agent-<tenant>-user-<kind>-<hash>`, labels `app=chat-agent` and
+- With the `gcp-secret-manager` token store, secrets `chat-agent-<tenant>-user-<kind>-<hash>`, labels `app=chat-agent` and
   `tenant=<tenant>`, where `<hash>` is the first 32 hex digits of the sha256 of the
   user's email. They hold the users' tokens, AI choice, model choice, webhook tokens and
   the DM space of each person.
@@ -118,7 +118,46 @@ files. Without `CHAT_AGENT_IMAGE_SIGNER`, the links are signed by
 The tenant name prefixes every secret and object, so several tenants may share one
 project and one bucket.
 
-## 3. The Google Chat app
+## 3. Token store
+
+`CHAT_AGENT_TOKEN_STORE` picks where the user tokens live ([token
+stores](configuration.md#token-stores)). What each store needs:
+
+- `gcp-secret-manager` (default): the Secret Manager permissions of section 2.
+- `vault`: a KV v2 engine (`CHAT_AGENT_VAULT_MOUNT`, default `secret`) and a Vault token
+  in `CHAT_AGENT_VAULT_TOKEN_FILE`, usually written and renewed by the Vault Agent
+  injector. Its policy:
+
+  ```hcl
+  path "secret/data/chat-agent/*" {
+    capabilities = ["create", "read", "update"]
+  }
+  ```
+
+- `kubernetes`: the pod's own account may handle Secrets in the token namespace
+  (`CHAT_AGENT_TOKEN_NAMESPACE`, default the pod's). Keep that namespace for the bot: who
+  can read Secrets there reads every user token. For the same reason the agent (uid 1001)
+  must not reach the cluster API with the pod's account: add an init container like
+  `block-metadata` (section 5) whose command is
+  `sh -c 'iptables -A OUTPUT -m owner --uid-owner 1001 -d "$KUBERNETES_SERVICE_HOST" -j REJECT'`.
+
+  ```yaml
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: Role
+  metadata: {name: chat-agent-tokens}
+  rules:
+    - apiGroups: [""]
+      resources: [secrets]
+      verbs: [get, create, patch]
+  ---
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: RoleBinding
+  metadata: {name: chat-agent-tokens}
+  subjects: [{kind: ServiceAccount, name: chat-agent}]
+  roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: chat-agent-tokens}
+  ```
+
+## 4. The Google Chat app
 
 In the Google Cloud console, Google Chat API > Configuration:
 
@@ -142,7 +181,7 @@ the Chat app's project: when the pod runs in another project, set
 `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` to a service account of the app's project and let the
 pod account impersonate it.
 
-## 4. The pod
+## 5. The pod
 
 Example for Kubernetes. Replace the image, the names and the secret values.
 

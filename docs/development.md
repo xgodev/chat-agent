@@ -47,7 +47,7 @@ pytest enforces 100% coverage; mypy runs in strict mode.
 | Path | What |
 |---|---|
 | `src/chat_agent/domain/` | The rules: commands, credentials, subjects, webhook, ports |
-| `src/chat_agent/adapters/` | Google Chat, Secret Manager, GCS, Pub/Sub, git, GitLab, the agent CLIs, docs index |
+| `src/chat_agent/adapters/` | Google Chat, token stores (Secret Manager, Vault, Kubernetes Secrets), GCS, Pub/Sub, git, GitLab, the agent CLIs, docs index |
 | `src/chat_agent/main.py` | Wiring from the settings |
 | `src/chat_agent/config.py` | Environment variables |
 | `src/chat_agent/agent_session.py` | What runs as the agent user for each question |

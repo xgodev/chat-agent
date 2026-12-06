@@ -89,8 +89,9 @@ Adding a token (say `xpto`) is one line of config, no code change; the user then
   the company, in its language), `use` tells the agent what the token opens, and `email_env`
   also hands the asking user's email (APIs with email + token).
 - The value is stored per tenant + user + token in a vault behind one interface
-  (`Credentials`: get/save). GCP Secret Manager is the first implementation; a Vault running in
-  the cluster, or any other store, is another adapter, never a change in the core.
+  (`Credentials`: get/save), picked by `CHAT_AGENT_TOKEN_STORE`: GCP Secret Manager, HashiCorp
+  Vault or Kubernetes Secrets. Any other store is another adapter plus one line in the
+  registry, never a change in the core.
 - At question time the core puts each token's `env` into that question's process only. Skills
   read the variable; a skill whose token is missing tells the user which `/token` to run.
 - `credentials` (required before any answer) and `optional_credentials` in the tenant config

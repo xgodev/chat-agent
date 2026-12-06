@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,10 @@ from fastapi.testclient import TestClient
 
 from chat_agent.adapters.cli_plugins import CliPlugins
 from chat_agent.adapters.git_marketplace import GitMarketplace
+from chat_agent.adapters.local import MemoryCredentials
+from chat_agent.adapters.token_stores import TokenStore
 from chat_agent.config import ConfigError, Mode, PluginSource, Settings
+from chat_agent.domain.ports import Credentials
 from chat_agent.main import _keep_fresh, _learned, build_app
 from tests.conftest import plain_event, slash_event
 from tests.test_cli_plugins import FakeCli
@@ -45,8 +49,15 @@ def settings(
         port=8080,
         chat_timeout=1.0,
         chat_service_account="bot@app.iam.gserviceaccount.com",
-        token_project=None if local else "projeto-tokens",
+        token_store_env={"CHAT_AGENT_TOKEN_PROJECT": "projeto-tokens"},
     )
+
+
+def no_store(env: Mapping[str, str], tenant: str, timeout: float) -> Credentials:
+    return MemoryCredentials()
+
+
+NO_STORES = {"gcp-secret-manager": no_store}
 
 
 def test_local_app_answers_free_text_without_google_token(tmp_path: Path) -> None:
@@ -57,14 +68,26 @@ def test_local_app_answers_free_text_without_google_token(tmp_path: Path) -> Non
 
 def test_production_app_requires_google_token(tmp_path: Path) -> None:
     sessions: list[str | None] = []
-    secrets: list[str] = []
+    opened: list[tuple[str, Mapping[str, str], str, float]] = []
+
+    def opener(name: str) -> TokenStore:
+        def open_store(
+            env: Mapping[str, str], tenant: str, timeout: float
+        ) -> Credentials:
+            opened.append((name, env, tenant, timeout))
+            return MemoryCredentials()
+
+        return open_store
+
     app = build_app(
         settings(tmp_path, local=False),
         session_factory=sessions.append,
-        secrets_session_factory=lambda: secrets.append("pod"),
+        token_stores={"gcp-secret-manager": opener("gcp"), "vault": opener("vault")},
     )
     assert sessions == ["bot@app.iam.gserviceaccount.com"]
-    assert secrets == ["pod"]
+    assert opened == [
+        ("gcp", {"CHAT_AGENT_TOKEN_PROJECT": "projeto-tokens"}, "docs", 1.0)
+    ]
     assert TestClient(app).post("/", json=slash_event()).status_code == 401
 
 
@@ -137,10 +160,28 @@ def test_no_plugin_source_is_a_config_error(tmp_path: Path) -> None:
         build_app(broken)
 
 
-def test_production_without_token_project_is_a_config_error(tmp_path: Path) -> None:
-    broken = replace(settings(tmp_path, local=False), token_project=None)
-    with pytest.raises(ConfigError, match="no token project"):
-        build_app(broken, session_factory=lambda _: None)
+def test_the_configured_token_store_keeps_the_tokens(tmp_path: Path) -> None:
+    opened: list[str] = []
+
+    def vault(env: Mapping[str, str], tenant: str, timeout: float) -> Credentials:
+        opened.append("vault")
+        return MemoryCredentials()
+
+    build_app(
+        replace(settings(tmp_path, local=False), token_store="vault"),
+        session_factory=lambda _: None,
+        token_stores={**NO_STORES, "vault": vault},
+    )
+    assert opened == ["vault"]
+
+
+def test_an_unknown_token_store_is_a_config_error(tmp_path: Path) -> None:
+    broken = replace(settings(tmp_path, local=False), token_store="floppy")
+    with pytest.raises(
+        ConfigError,
+        match="CHAT_AGENT_TOKEN_STORE must be one of gcp-secret-manager, got 'floppy'",
+    ):
+        build_app(broken, session_factory=lambda _: None, token_stores=NO_STORES)
 
 
 def test_pubsub_mode_pulls_events_and_has_no_http_door(tmp_path: Path) -> None:
@@ -154,7 +195,7 @@ def test_pubsub_mode_pulls_events_and_has_no_http_door(tmp_path: Path) -> None:
     app = build_app(
         pubsub,
         session_factory=lambda _: None,
-        secrets_session_factory=lambda: None,
+        token_stores=NO_STORES,
         subscriber_client_factory=lambda: client,
     )
     with TestClient(app) as http:
@@ -201,14 +242,14 @@ def test_history_bucket_turns_the_gcs_history_on(tmp_path: Path) -> None:
     build_app(
         settings(tmp_path, local=False),
         session_factory=lambda _: None,
-        secrets_session_factory=lambda: None,
+        token_stores=NO_STORES,
         storage_session_factory=lambda: storage.append("pod"),
     )
     assert storage == []
     build_app(
         replace(settings(tmp_path, local=False), history_bucket="history"),
         session_factory=lambda _: None,
-        secrets_session_factory=lambda: None,
+        token_stores=NO_STORES,
         storage_session_factory=lambda: storage.append("pod"),
     )
     assert storage == ["pod"]
@@ -235,7 +276,7 @@ def test_bucket_and_signer_turn_the_images_on_with_the_same_storage_session(
         build_app(
             given,
             session_factory=lambda _: None,
-            secrets_session_factory=lambda: None,
+            token_stores=NO_STORES,
             storage_session_factory=lambda: "pod",
         )
     assert built == [
@@ -376,7 +417,7 @@ def test_bucket_turns_the_outbox_on_with_the_same_storage_session(
         build_app(
             given,
             session_factory=lambda _: None,
-            secrets_session_factory=lambda: None,
+            token_stores=NO_STORES,
             storage_session_factory=lambda: "pod",
         )
     assert built == [("pod", "history", "docs")]

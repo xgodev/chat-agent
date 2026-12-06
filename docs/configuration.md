@@ -21,7 +21,14 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 | `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out and in the OAuth callback (`<url>/oauth/callback`). Without it the `oauth` tokens are off |
 | `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | — | Service account of the Chat app's project the pod impersonates to post |
 | `CHAT_AGENT_CHAT_TIMEOUT` | `10` | Seconds of each call to the Chat and cloud APIs |
-| `CHAT_AGENT_TOKEN_PROJECT` | — | Project of the Secret Manager that keeps the user tokens. Required outside local mode |
+| `CHAT_AGENT_TOKEN_STORE` | `gcp-secret-manager` | Where the user tokens are kept: `gcp-secret-manager`, `vault` or `kubernetes` (see [token stores](#token-stores)). Ignored in local mode |
+| `CHAT_AGENT_TOKEN_PROJECT` | — | `gcp-secret-manager`: project of the Secret Manager. Required by that store |
+| `CHAT_AGENT_VAULT_ADDR` | — | `vault`: address of the Vault server. Required by that store |
+| `CHAT_AGENT_VAULT_TOKEN_FILE` | — | `vault`: file with the Vault token, read on every call (the Vault Agent keeps it fresh). Required by that store |
+| `CHAT_AGENT_VAULT_MOUNT` | `secret` | `vault`: mount of the KV v2 engine |
+| `CHAT_AGENT_VAULT_NAMESPACE` | — | `vault`: Vault namespace (Vault Enterprise / HCP) |
+| `CHAT_AGENT_VAULT_CA_FILE` | system CAs | `vault`: CA bundle that signs the Vault certificate |
+| `CHAT_AGENT_TOKEN_NAMESPACE` | the pod's namespace | `kubernetes`: namespace of the token Secrets |
 | `CHAT_AGENT_HISTORY_BUCKET` | — | Bucket of conversations, images, files and outbox |
 | `CHAT_AGENT_IMAGE_SIGNER` | the Chat service account | Service account that signs the image and file links |
 | `CHAT_AGENT_MAX_CONCURRENT` | `4` | Questions answered at once; the others wait |
@@ -236,3 +243,19 @@ closed item that already covers a request) and `record` (opens an item, or adds 
   the person who asked for each one.
 
 The GitLab host is `CHAT_AGENT_GITLAB_URL`.
+
+## Token stores
+
+The user tokens (`/token`, the AI logins, the AI and model choices, webhook tokens) live in
+one store, picked by `CHAT_AGENT_TOKEN_STORE`. Each store reads its own settings; a missing
+one refuses the start with its name. Permissions per store: [install](install.md#3-token-store).
+
+| `CHAT_AGENT_TOKEN_STORE` | Where | One user token is |
+|---|---|---|
+| `gcp-secret-manager` | GCP Secret Manager of `CHAT_AGENT_TOKEN_PROJECT` | secret `chat-agent-<tenant>-user-<kind>-<sha256(email)[:32]>` |
+| `vault` | HashiCorp Vault KV v2 at `CHAT_AGENT_VAULT_ADDR` | entry `<mount>/chat-agent/<tenant>/user/<kind>/<sha256(email)[:32]>`, key `token` |
+| `kubernetes` | Kubernetes Secrets of the cluster the pod runs in, with the pod's account | Secret `chat-agent-<sha256(tenant/kind/email)[:40]>`, key `token` |
+
+Another store (AWS Secrets Manager, Azure Key Vault, ...) is one module in
+`src/chat_agent/adapters/` with an `open_store(env, tenant, timeout)` and one line in
+`adapters/token_stores.py`; nothing else changes.

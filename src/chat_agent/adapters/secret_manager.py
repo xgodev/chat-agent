@@ -3,13 +3,17 @@
 import asyncio
 import base64
 import hashlib
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
 
+from chat_agent.config import required_env
 from chat_agent.domain.ports import CredentialError
 
+NAME = "gcp-secret-manager"
+PROJECT_ENV = "CHAT_AGENT_TOKEN_PROJECT"
 API = "https://secretmanager.googleapis.com/v1"
 APP = "chat-agent"
 CLOUD_PLATFORM = "https://www.googleapis.com/auth/cloud-platform"
@@ -85,6 +89,19 @@ class SecretManagerCredentials:
     def _secret_id(self, user: str, kind: str) -> str:
         digest = hashlib.sha256(user.lower().encode()).hexdigest()[:32]
         return f"{APP}-{self._tenant}-user-{kind}-{digest}"
+
+
+def open_store(
+    env: Mapping[str, str],
+    tenant: str,
+    timeout: float,
+    session_factory: Callable[[], Any] = lambda: (
+        default_secrets_session()
+    ),  # reason: the real sessions carry wider signatures than Session
+) -> SecretManagerCredentials:
+    """The store in the Secret Manager of the `CHAT_AGENT_TOKEN_PROJECT` project."""
+    project = required_env(env, PROJECT_ENV, NAME)
+    return SecretManagerCredentials(session_factory(), project, tenant, timeout)
 
 
 def _check(response: Response) -> None:

@@ -71,7 +71,7 @@ flowchart LR
 | `SdkAgent` / `GeminiAgent` (`adapters/`) | Run the Claude Agent SDK or the Gemini CLI with every marketplace skill and the bot's tools. |
 | `chat-agent-session` (`agent_session.py`) | Runs as the `agent` user: an empty folder per question, the person's tokens, gcloud/kubectl/git set up, the saved session; deletes it all at the end. |
 | Marketplace (`adapters/git_marketplace.py`, `cli_plugins.py`) | Follows the marketplace branch, clones each new commit, installs the plugins it depends on. |
-| Ports (`domain/ports.py`) | `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent`. Secret Manager and GCS are adapters; another store is another adapter. |
+| Ports (`domain/ports.py`) | `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent`. Secret Manager, Vault, Kubernetes Secrets and GCS are adapters; another store is another adapter. |
 
 The `agent` user never gets the pod's cloud identity: the pod's iptables refuses it the metadata
 server, the switch to it drops every capability, and the bot strips its own `CHAT_AGENT_*` settings
@@ -252,7 +252,7 @@ openpyxl, python-docx. Kubernetes manifest, Google Cloud permissions and the Cha
 | Marketplace | `CHAT_AGENT_MARKETPLACE_URL` (+ `_REF` = `main`, `CHAT_AGENT_PLUGIN_TOKEN`) |
 | Tenant file | `CHAT_AGENT_TENANT_FILE` = `/etc/chat-agent/tenant.json` in the image |
 | Events | `CHAT_AGENT_MODE` = `http` (+ `CHAT_AGENT_AUDIENCE`); `pubsub` (+ `CHAT_AGENT_SUBSCRIPTION`) |
-| User tokens | `CHAT_AGENT_TOKEN_PROJECT` (Secret Manager) |
+| User tokens | `CHAT_AGENT_TOKEN_STORE` = `gcp-secret-manager` (+ `CHAT_AGENT_TOKEN_PROJECT`); `vault` (+ `CHAT_AGENT_VAULT_ADDR`, `CHAT_AGENT_VAULT_TOKEN_FILE`); `kubernetes` ([token stores](docs/configuration.md#token-stores)) |
 | History, images, files | `CHAT_AGENT_HISTORY_BUCKET` (unset: nothing remembered, no images or files) |
 | Questions at once / time | `CHAT_AGENT_MAX_CONCURRENT` = `4`, `CHAT_AGENT_QUESTION_TIMEOUT` = `120` s |
 

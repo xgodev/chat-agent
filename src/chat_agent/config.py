@@ -2,13 +2,26 @@
 
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
 
 class ConfigError(Exception):
     """A required setting is missing."""
+
+
+TOKEN_STORE_ENV = "CHAT_AGENT_TOKEN_STORE"
+"""Names the store that keeps the user tokens."""
+DEFAULT_TOKEN_STORE = "gcp-secret-manager"
+
+
+def required_env(env: Mapping[str, str], name: str, store: str) -> str:
+    """Value of `name`, which the token store `store` cannot run without."""
+    value = env.get(name) or None
+    if value is None:
+        raise ConfigError(f"{name} is required when {TOKEN_STORE_ENV}={store}")
+    return value
 
 
 class Mode(StrEnum):
@@ -55,7 +68,12 @@ class Settings:
     port: int
     chat_timeout: float
     chat_service_account: str | None = None
-    token_project: str | None = None
+    token_store: str = DEFAULT_TOKEN_STORE
+    token_store_env: Mapping[str, str] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+    """The environment the token store reads its own settings from; never printed,
+    since it holds every secret of the environment."""
     mode: Mode = Mode.HTTP
     subscription: str | None = None
     max_concurrent: int = DEFAULT_MAX_CONCURRENT
@@ -97,7 +115,9 @@ class Settings:
         `CHAT_AGENT_DOCS_MODEL_DIR` is where the embedding model of `search_docs` is
         downloaded and its vectors kept, run with `CHAT_AGENT_DOCS_THREADS` CPU threads
         (default 1; unset folder: no `search_docs`). The audience is only optional in
-        local mode or in Pub/Sub mode; Pub/Sub mode requires the subscription."""
+        local mode or in Pub/Sub mode; Pub/Sub mode requires the subscription.
+        `CHAT_AGENT_TOKEN_STORE` (default `gcp-secret-manager`) names where the user
+        tokens are kept; that store reads its own settings from the same environment."""
         root = env.get("CHAT_AGENT_MARKETPLACE_ROOT") or None
         url = env.get("CHAT_AGENT_MARKETPLACE_URL") or None
         if root is None and url is None:
@@ -117,11 +137,6 @@ class Settings:
             raise ConfigError(
                 f"CHAT_AGENT_SUBSCRIPTION is required when CHAT_AGENT_MODE={Mode.PUBSUB}"
             )
-        token_project = env.get("CHAT_AGENT_TOKEN_PROJECT") or None
-        if token_project is None and not local:
-            raise ConfigError(
-                "CHAT_AGENT_TOKEN_PROJECT is required unless CHAT_AGENT_LOCAL=1"
-            )
         return cls(
             marketplace_root=Path(root) if root else None,
             plugin_source=_plugin_source(env, url) if url else None,
@@ -131,7 +146,8 @@ class Settings:
             port=int(env.get("PORT", "8080")),
             chat_timeout=float(env.get("CHAT_AGENT_CHAT_TIMEOUT", "10")),
             chat_service_account=env.get("CHAT_AGENT_CHAT_SERVICE_ACCOUNT") or None,
-            token_project=token_project,
+            token_store=env.get(TOKEN_STORE_ENV) or DEFAULT_TOKEN_STORE,
+            token_store_env=dict(env),
             mode=mode,
             subscription=subscription,
             max_concurrent=_max_concurrent(env),

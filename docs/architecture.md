@@ -14,7 +14,7 @@ How chat-agent answers a question, from the Chat event to the posted answer.
 | `GeminiAgent` | `adapters/gemini_cli.py` | Runs the Gemini CLI |
 | `agent_session` | `agent_session.py` | Runs as the `agent` user: sets up one question's folder and environment, runs the CLI, deletes it all |
 | Ports | `domain/ports.py` | Interfaces the domain uses: `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent` |
-| Adapters | `adapters/` | Port implementations: Secret Manager, GCS, Chat API, git marketplace, GitLab, docs index, and in-memory ones for local mode (`adapters/local.py`) |
+| Adapters | `adapters/` | Port implementations: token stores (Secret Manager, Vault, Kubernetes Secrets, picked in `adapters/token_stores.py`), GCS, Chat API, git marketplace, GitLab, docs index, and in-memory ones for local mode (`adapters/local.py`) |
 
 The domain imports no cloud library: a new store (a Vault in the cluster instead of Secret
 Manager, for example) is a new adapter of the same port, wired in `main.py`.

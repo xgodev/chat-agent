@@ -42,7 +42,6 @@ def test_production_settings_from_env() -> None:
         port=9000,
         chat_timeout=3.0,
         chat_service_account="bot@app.iam.gserviceaccount.com",
-        token_project="token-project",
         public_url="https://bot.example.com/",
         issue_token="glpat-issues",
         learning_notify=("a@acme.example", "b@acme.example"),
@@ -92,7 +91,7 @@ def test_defaults_and_local_mode() -> None:
     assert settings.port == 8080
     assert settings.chat_timeout == 10.0
     assert settings.chat_service_account is None
-    assert settings.token_project is None
+    assert settings.token_store == "gcp-secret-manager"
     assert settings.mode is Mode.HTTP
     assert settings.subscription is None
 
@@ -107,14 +106,17 @@ def test_audience_is_required_outside_local_mode() -> None:
         Settings.from_env({"CHAT_AGENT_MARKETPLACE_ROOT": "/mp"})
 
 
-def test_token_project_is_required_outside_local_mode() -> None:
-    with pytest.raises(ConfigError, match="CHAT_AGENT_TOKEN_PROJECT"):
-        Settings.from_env(
-            {
-                "CHAT_AGENT_MARKETPLACE_ROOT": "/mp",
-                "CHAT_AGENT_AUDIENCE": "https://bot.example.com/",
-            }
-        )
+def test_the_token_store_is_chosen_and_reads_its_own_settings() -> None:
+    env = {
+        "CHAT_AGENT_MARKETPLACE_ROOT": "/mp",
+        "CHAT_AGENT_AUDIENCE": "https://bot.example.com/",
+        "CHAT_AGENT_TOKEN_STORE": "vault",
+        "CHAT_AGENT_VAULT_ADDR": "https://vault.example.com",
+    }
+    settings = Settings.from_env(env)
+    assert settings.token_store == "vault"
+    assert settings.token_store_env == env
+    assert "VAULT_ADDR" not in repr(settings)
 
 
 def test_pubsub_mode_reads_the_subscription_and_needs_no_audience() -> None:
