@@ -5,49 +5,103 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 
 ## Environment variables
 
+The bot is three programs of the same image: `chat-agent` (the HTTP door, the image's
+command), `chat-agent-pubsub` (the Pub/Sub door) and `chat-agent-indexer` (the [docs
+indexer](#docs-search-search_docs), no chat). Each setting is an environment variable named
+after the Go package that reads it (a capital inside a name becomes `__`, so `modelDirectory`
+is `MODEL__DIRECTORY`). The `INTERNAL_PKG_` prefix is part of every name below; the table
+leaves it out.
+
+### Adapters
+
+Each port picks one implementation. The defaults run everything in memory, replies go to the
+log and anyone may call the door: that is local mode. A real install sets them all (the Helm
+chart does).
+
+| Variable | Default | Values |
+|---|---|---|
+| `DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION` | `memory` | Where the user tokens live: `secretmanager`, `vault`, `kubernetes` ([token stores](#token-stores)) or `memory` |
+| `DOMAIN_REPOSITORY_CONVERSATION_IMPLEMENTATION` | `memory` | The subjects' sessions: `gcs` or `memory` |
+| `DOMAIN_REPOSITORY_OUTBOX_IMPLEMENTATION` | `memory` | Messages waiting for a person's first DM: `gcs` or `memory` |
+| `DOMAIN_SERVICE_FILE_PUBLISHER_IMPLEMENTATION` | `none` | Images and files of the answer: `gcs` (signed links) or `none` |
+| `DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION` | `none` | The message's attachments: `chat` or `none` |
+| `DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION` | `log` | Where replies go: `chat` or `log` |
+| `DOMAIN_SERVICE_REQUEST_VERIFIER_IMPLEMENTATION` | `anyone` | Who may call `POST /`: `chat` (Google Chat's ID token for the audience) or `anyone` |
+
+### The bot
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `CHAT_AGENT_MARKETPLACE_URL` | — | Git URL of the marketplace. Required unless `CHAT_AGENT_MARKETPLACE_ROOT` |
-| `CHAT_AGENT_MARKETPLACE_REF` | `main` | Branch to follow |
-| `CHAT_AGENT_PLUGIN_TOKEN` | — | Read token of a private marketplace |
-| `CHAT_AGENT_PLUGIN_DIR` | `/tmp/marketplace` | Where the clones live |
-| `CHAT_AGENT_PLUGIN_REFRESH_MINUTES` | `5` | How often to look for a new commit |
-| `CHAT_AGENT_MARKETPLACE_ROOT` | — | A fixed local checkout instead of a clone; wins over the URL |
-| `CHAT_AGENT_TENANT_FILE` | `tenant.json` (image: `/etc/chat-agent/tenant.json`) | The tenant config |
-| `CHAT_AGENT_LOCAL` | — | `1`: replies go to the log, no Chat auth, tokens and subjects in memory |
-| `CHAT_AGENT_MODE` | `http` | `http` or `pubsub` (a chat instance), or `indexer` (the [docs indexer](#docs-search-search_docs), no chat) |
-| `CHAT_AGENT_AUDIENCE` | — | The URL Chat calls, checked in its token. Required in HTTP mode outside local mode |
-| `CHAT_AGENT_SUBSCRIPTION` | — | `projects/<p>/subscriptions/<s>` of the Chat events. Required in Pub/Sub mode |
-| `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out and in the OAuth callback (`<url>/oauth/callback`). Without it the `oauth` tokens are off |
-| `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | — | Service account of the Chat app's project the pod impersonates to post |
-| `CHAT_AGENT_CHAT_TIMEOUT` | `10` | Seconds of each call to the Chat and cloud APIs |
-| `CHAT_AGENT_TOKEN_STORE` | `gcp-secret-manager` | Where the user tokens are kept: `gcp-secret-manager`, `vault` or `kubernetes` (see [token stores](#token-stores)). Ignored in local mode |
-| `CHAT_AGENT_TOKEN_PROJECT` | — | `gcp-secret-manager`: project of the Secret Manager. Required by that store |
-| `CHAT_AGENT_VAULT_ADDR` | — | `vault`: address of the Vault server. Required by that store |
-| `CHAT_AGENT_VAULT_TOKEN_FILE` | — | `vault`: file with the Vault token, read on every call (the Vault Agent keeps it fresh). Required by that store |
-| `CHAT_AGENT_VAULT_MOUNT` | `secret` | `vault`: mount of the KV v2 engine |
-| `CHAT_AGENT_VAULT_NAMESPACE` | — | `vault`: Vault namespace (Vault Enterprise / HCP) |
-| `CHAT_AGENT_VAULT_CA_FILE` | system CAs | `vault`: CA bundle that signs the Vault certificate |
-| `CHAT_AGENT_TOKEN_NAMESPACE` | the pod's namespace | `kubernetes`: namespace of the token Secrets |
-| `CHAT_AGENT_HISTORY_BUCKET` | — | Bucket of conversations, images, files and outbox |
-| `CHAT_AGENT_IMAGE_SIGNER` | the Chat service account | Service account that signs the image and file links |
-| `CHAT_AGENT_MAX_CONCURRENT` | `4` | Questions answered at once; the others wait |
-| `CHAT_AGENT_QUESTION_TIMEOUT` | `120` | Seconds a question may run, counted from when it starts |
-| `CHAT_AGENT_AGENT_CLI` | `chat-agent-session` next to the Python (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question |
-| `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`) |
-| `CHAT_AGENT_BROWSER_MCP` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; unset: no browser |
-| `CHAT_AGENT_DOCS_URL` | — | Chat instances: base URL of the docs indexer (e.g. `http://chat-agent-indexer:8080`); unset: no `search_docs` |
-| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Indexer: folder of the vectors (and of the local model). Required in indexer mode; ignored by chat instances |
-| `CHAT_AGENT_DOCS_EMBEDDER` | `onnx` | Indexer: the embedding model, `onnx`, `voyage` or `vertex` ([docs search](#docs-search-search_docs)) |
-| `CHAT_AGENT_DOCS_MODEL` | — | Indexer: the model name for `voyage` (e.g. `voyage-3.5`) or `vertex` (e.g. `text-embedding-005`) |
-| `CHAT_AGENT_DOCS_THREADS` | `1` | Indexer, `onnx`: CPU threads of the local model |
-| `CHAT_AGENT_VOYAGE_API_KEY` | — | Indexer, `voyage`: the Voyage AI API key |
-| `CHAT_AGENT_VERTEX_PROJECT` | — | Indexer, `vertex`: the Google Cloud project |
-| `CHAT_AGENT_VERTEX_LOCATION` | `us-central1` | Indexer, `vertex`: its region, or `global` |
-| `CHAT_AGENT_ISSUE_TOKEN` | — | GitLab token that opens learning items; unset: the agent cannot learn |
-| `CHAT_AGENT_GITLAB_URL` | `https://gitlab.com` | GitLab host of the learning queue |
-| `CHAT_AGENT_LEARNING_NOTIFY` | — | Comma-separated emails told in Chat about each new learning item |
-| `PORT` | `8080` | HTTP port |
+| `DOMAIN_SERVICE_TENANT_LOADER_FILE` | `tenant.json` (image: `/etc/chat-agent/tenant.json`) | The tenant config |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_URL` | — | Git URL of the marketplace. Required unless `..._ROOT` |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_REF` | `main` | Branch to follow |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN` | — | Read token of a private marketplace |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_DIRECTORY` | `/tmp/marketplace` | Where the clones live |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_REFRESH__EVERY` | `5m` | How often to look for a new commit |
+| `DOMAIN_SERVICE_MARKETPLACE_LOADER_ROOT` | — | A fixed local checkout instead of a clone; wins over the URL |
+| `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` | `4` | Questions answered at once; the others wait |
+| `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_QUESTION__TIMEOUT` | `2m` | How long a question may run, counted from when it starts |
+| `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; empty: no browser |
+| `CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM` | — (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question; empty echoes the question (local mode) |
+| `DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL` | `http://127.0.0.1:8080/mcp` | The bot's MCP door (chat, docs, learning) as the agent's CLI reaches it |
+| `DOMAIN_SERVICE_WEBHOOK_COMMAND_PUBLIC__URL` | `http://localhost:8080` | Public base URL of the bot, in the webhook URL the bot gives out |
+| `DOMAIN_SERVICE_CREDENTIAL_OAUTH_PUBLIC__URL` | — | Public base URL of the OAuth callback (`<url>/oauth/callback`). Empty: the `oauth` tokens are off |
+| `CLIENT_LOGIN_AI_GEMINI__CLIENT` | — | OAuth client id of the Gemini CLI (an installed app); empty: no Gemini login |
+| `CLIENT_LOGIN_AI_GEMINI__SECRET` | — | The public client secret shipped inside the Gemini CLI |
+| `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`; no `INTERNAL_PKG_` prefix) |
+
+### Google Cloud and Google Chat
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLIENT_GOOGLE_AUDIENCE` | — | The URL Chat calls, checked in its ID token (verifier `chat`) |
+| `CLIENT_GOOGLE_CHAT__SERVICE__ACCOUNT` | — | Service account of the Chat app's project the pod impersonates to post; empty: the pod's own |
+| `CLIENT_GOOGLE_BUCKET` | — | Bucket of the conversations, the outbox and the answer files (the `gcs` adapters) |
+| `CLIENT_GOOGLE_IMAGE__SIGNER` | the Chat service account | Service account that signs the image and file links |
+| `CLIENT_GOOGLE_TOKEN__PROJECT` | — | `secretmanager`: project of the Secret Manager |
+| `CLIENT_GOOGLE_TIMEOUT` | `30s` | How long one call to a Google API may take |
+
+The Pub/Sub door reads boost's own settings (no `INTERNAL_PKG_` prefix):
+`BOOST_BOOTSTRAP_FUNCTION_ADAPTER_PUBSUB_SUBSCRIPTIONS` (the subscription of the Chat events)
+and `BOOST_FACTORY_GCP_PUBSUB_API__OPTIONS_PROJECT__ID` (its project). The HTTP port of
+`chat-agent` and `chat-agent-indexer` is `BOOST_FACTORY_ECHO_PORT` (default `8080`).
+
+### Token stores
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATASTORE_CREDENTIAL_VAULT_ADDRESS` | — | `vault`: address of the Vault server. Required by that store |
+| `DATASTORE_CREDENTIAL_VAULT_TOKEN__FILE` | — | `vault`: file with the Vault token, read on every call (the Vault Agent keeps it fresh). Required by that store |
+| `DATASTORE_CREDENTIAL_VAULT_MOUNT` | `secret` | `vault`: mount of the KV v2 engine |
+| `DATASTORE_CREDENTIAL_VAULT_NAMESPACE` | — | `vault`: Vault namespace (Vault Enterprise / HCP) |
+| `DATASTORE_CREDENTIAL_VAULT_CA__FILE` | system CAs | `vault`: CA bundle that signs the Vault certificate |
+| `DATASTORE_CREDENTIAL_VAULT_TIMEOUT` | `30s` | `vault`: how long one call may take |
+| `DATASTORE_CREDENTIAL_KUBERNETES_NAMESPACE` | the pod's namespace | `kubernetes`: namespace of the token Secrets |
+| `DATASTORE_CREDENTIAL_KUBERNETES_ACCOUNT` | `/var/run/secrets/kubernetes.io/serviceaccount` | `kubernetes`: folder of the pod's account |
+| `DATASTORE_CREDENTIAL_KUBERNETES_TIMEOUT` | `30s` | `kubernetes`: how long one call may take |
+
+### Docs search and learning queue
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLIENT_DOCS_REMOTE_URL` | — | Chat instances: base URL of the docs indexer (e.g. `http://chat-agent-indexer:8080`); empty: no `search_docs` |
+| `CLIENT_DOCS_REMOTE_TIMEOUT` | `30s` | Chat instances: how long a search may take |
+| `DOMAIN_SERVICE_DOCS_INDEXER_DIRECTORY` | `/var/lib/chat-agent/docs` | Indexer: folder of the vectors |
+| `DOMAIN_SERVICE_DOCS_INDEXER_CHECK__EVERY` | `1m` | Indexer: how often it looks for a new marketplace commit |
+| `CLIENT_DOCS_EMBEDDER_NAME` | `onnx` | Indexer: the embedding model, `onnx`, `voyage` or `vertex` |
+| `CLIENT_DOCS_EMBEDDER_MODEL__DIRECTORY` | `/var/lib/chat-agent/model` | Indexer, `onnx`: folder of the model files |
+| `CLIENT_DOCS_EMBEDDER_LIBRARY` | `/usr/lib/libonnxruntime.so` | Indexer, `onnx`: the onnxruntime library (in the image) |
+| `CLIENT_DOCS_EMBEDDER_THREADS` | `1` | Indexer, `onnx`: CPU threads of the model |
+| `CLIENT_DOCS_EMBEDDER_MODEL__HUB` | `https://huggingface.co` | Indexer, `onnx`: where the model files are downloaded from |
+| `CLIENT_DOCS_EMBEDDER_MODEL` | — | Indexer: the model name for `voyage` (e.g. `voyage-3.5`) or `vertex` (e.g. `text-embedding-005`) |
+| `CLIENT_DOCS_EMBEDDER_VOYAGE__KEY` | — | Indexer, `voyage`: the Voyage AI API key |
+| `CLIENT_DOCS_EMBEDDER_VERTEX__PROJECT` | — | Indexer, `vertex`: the Google Cloud project |
+| `CLIENT_DOCS_EMBEDDER_VERTEX__LOCATION` | `us-central1` | Indexer, `vertex`: its region, or `global` |
+| `CLIENT_DOCS_EMBEDDER_TIMEOUT` | `2m` | Indexer, `voyage` and `vertex`: how long one embeddings call may take |
+| `CLIENT_LEARNING_GITLAB_TOKEN` | — | GitLab token that opens learning items; empty: the agent cannot learn |
+| `CLIENT_LEARNING_GITLAB_URL` | `https://gitlab.com` | GitLab host of the learning queue |
+| `DOMAIN_SERVICE_LEARNING_NOTIFY` | — | Comma-separated emails told in Chat about each new learning item |
+| `DOMAIN_SERVICE_LEARNING_CHECK__EVERY` | `5m` | How often the bot looks for learning items closed since the last look |
 
 ## tenant.json
 
@@ -213,7 +267,7 @@ answer). For example, a portal whose renewal answers `{"jsonToken": "<login JSON
 
 A token with `oauth` is not pasted: `/token <name>` (and the guide the agent shows when it
 is missing) gives the person a link, only theirs and valid for 1 hour. They authorize in
-the browser, the provider sends them back to `<CHAT_AGENT_PUBLIC_URL>/oauth/callback`, and
+the browser, the provider sends them back to `<DOMAIN_SERVICE_CREDENTIAL_OAUTH_PUBLIC__URL>/oauth/callback`, and
 the bot saves the tokens in the user tokens store. Each question then reaches the MCP
 server as the person: the access token goes in its `Authorization: Bearer` header (never in
 the agent's shell), refreshed 5 minutes before it expires. When the refresh is refused, the
@@ -257,12 +311,12 @@ replica takes the callback.
 ## The marketplace
 
 A git repository of Claude Code plugins, on any git host. The bot follows one branch
-(`CHAT_AGENT_MARKETPLACE_REF`) with `git ls-remote` every
-`CHAT_AGENT_PLUGIN_REFRESH_MINUTES` and clones each new commit (`--depth 1`) into its own
-folder under `CHAT_AGENT_PLUGIN_DIR`, keeping only the current and the previous commit: a
+(`..._MARKETPLACE_LOADER_REF`) with `git ls-remote` every
+`..._MARKETPLACE_LOADER_REFRESH__EVERY` and clones each new commit (`--depth 1`) into its own
+folder under `..._MARKETPLACE_LOADER_DIRECTORY`, keeping only the current and the previous commit: a
 question already running keeps reading its folder. `/sync` in the chat refreshes at once.
 
-A private repository takes `CHAT_AGENT_PLUGIN_TOKEN`. It goes to git as the header
+A private repository takes `..._MARKETPLACE_LOADER_TOKEN`. It goes to git as the header
 `Authorization: Basic base64(x-access-token:<token>)`, set through git's environment, never
 in the URL, a command line, the folder or the logs. GitHub and GitLab accept a token that
 way.
@@ -291,52 +345,52 @@ there is logged and the plugins already installed stay.
 
 The file at `instructions` is copied into each question's folder as `CLAUDE.md` (Claude)
 or `GEMINI.md` (Gemini). Without a readable file there, the agent uses the instructions
-shipped with the bot (`src/chat_agent/agent_claude.md`).
+shipped with the bot (`internal/pkg/domain/service/agent/session/instructions.md`).
 
 ### Browser
 
-With `CHAT_AGENT_BROWSER_MCP` set, each question gets a headless Chromium (in-memory
+With `..._QUESTION_ANSWERER_CHAIN_BROWSER` set, each question gets a headless Chromium (in-memory
 profile, nothing kept between questions). It may only open `allowed_sites` plus the origin
 of every URL written in the marketplace plugins' text files.
 
 ## Docs search (`search_docs`)
 
-The docs search is optional: without an indexer (no `CHAT_AGENT_DOCS_URL`) there is no
+The docs search is optional: without an indexer (no `CLIENT_DOCS_REMOTE_URL`) there is no
 `search_docs` and nothing is loaded.
 
 The index runs in its own process, the **indexer**, shared by every chat instance of the
-company: the same image started with `CHAT_AGENT_MODE=indexer`. Chat instances never load
+company: the same image running `chat-agent-indexer`. Chat instances never load
 the model nor keep vectors.
 
-- **Indexer**: `CHAT_AGENT_MODE=indexer`, `CHAT_AGENT_DOCS_MODEL_DIR`, the same marketplace
+- **Indexer**: `chat-agent-indexer`, `..._DOCS_INDEXER_DIRECTORY`, the same marketplace
   variables and tenant file as the chat instances, and the tenant's `docs_path`. It keeps
   its own copy of the marketplace (no plugin is installed: no agent runs there), indexes
   every markdown file under `docs_path`, one vector per section (title to next title), with
-  the model `CHAT_AGENT_DOCS_EMBEDDER` names. It serves only `GET /healthz` and
+  the model `CLIENT_DOCS_EMBEDDER_NAME` names. It serves only `GET /healthz` and
   `GET /docs/search?question=...&limit=...` (503 until the first index is built).
-- **Chat instances**: `CHAT_AGENT_DOCS_URL` set to the indexer's base URL, and the same
+- **Chat instances**: `CLIENT_DOCS_REMOTE_URL` set to the indexer's base URL, and the same
   `docs_path`. They give the agent `search_docs` (to both Claude and Gemini) and send each
   search to the indexer; each hit is pointed at the file in the instance's own marketplace
   copy, so the agent can `Read` it.
-- No `docs_path` or no `CHAT_AGENT_DOCS_URL`: no `search_docs`.
+- No `docs_path` or no `CLIENT_DOCS_REMOTE_URL`: no `search_docs`.
 
-The embedding models (`CHAT_AGENT_DOCS_EMBEDDER`):
+The embedding models (`CLIENT_DOCS_EMBEDDER_NAME`, settings under `CLIENT_DOCS_EMBEDDER_`):
 
 | Name | Model | Settings | The docs' text |
 |---|---|---|---|
-| `onnx` (default) | voyage-4-nano (ONNX, int8) on the indexer's CPU | `CHAT_AGENT_DOCS_THREADS` | stays in the deployment |
-| `voyage` | the Voyage AI API | `CHAT_AGENT_VOYAGE_API_KEY`, `CHAT_AGENT_DOCS_MODEL` | is sent to Voyage AI |
-| `vertex` | Vertex AI text embeddings, with the indexer's own Google identity | `CHAT_AGENT_VERTEX_PROJECT`, `CHAT_AGENT_VERTEX_LOCATION`, `CHAT_AGENT_DOCS_MODEL` | is sent to Vertex AI |
+| `onnx` (default) | voyage-4-nano (ONNX, int8) on the indexer's CPU | `THREADS`, `MODEL__DIRECTORY` | stays in the deployment |
+| `voyage` | the Voyage AI API | `VOYAGE__KEY`, `MODEL` | is sent to Voyage AI |
+| `vertex` | Vertex AI text embeddings, with the indexer's own Google identity | `VERTEX__PROJECT`, `VERTEX__LOCATION`, `MODEL` | is sent to Vertex AI |
 
-A missing setting stops the indexer at startup. Another model is one adapter (an
-`Embedder`) and one line in `adapters/embedders.py`.
+A missing setting stops the indexer at startup. Another model is one package under
+`internal/pkg/client/docs/embedder/` and one case in `embedder.go`.
 
 - `onnx` downloads the model files once from Hugging Face (`onnx-community/voyage-4-nano-ONNX`,
-  a pinned revision) into the folder; a `.ready` file marks the download done.
-- The vectors are kept in `vectors.db` in the same folder, by model and by the hash of each
+  a pinned revision) into `MODEL__DIRECTORY`; the onnxruntime library is in the image; a `.ready` file marks the download done.
+- The vectors are kept in `..._DOCS_INDEXER_DIRECTORY`, one file per model, by model and by the hash of each
   section: a restart or a new commit only embeds what is new, and another model embeds
   everything again.
-- The indexer looks for a new marketplace commit to index every 60 seconds; until the first
+- The indexer looks for a new marketplace commit to index every `..._DOCS_INDEXER_CHECK__EVERY` (1 minute); until the first
   index is built, `search_docs` tells the agent to grep the docs folder instead. An
   unreachable indexer makes `search_docs` return an error; the rest of the bot keeps
   working.
@@ -345,28 +399,28 @@ A missing setting stops the indexer at startup. Another model is one adapter (an
 
 ## Learning queue
 
-Set `CHAT_AGENT_ISSUE_TOKEN` (a GitLab token that may open and comment issues) and the
+Set `CLIENT_LEARNING_GITLAB_TOKEN` (a GitLab token that may open and comment issues) and the
 tenant's `issues_project`. The agent then gets two tools: `search` (looks for an open or
 closed item that already covers a request) and `record` (opens an item, or adds to one).
 
-- Each new item is told in Chat to the people in `CHAT_AGENT_LEARNING_NOTIFY`.
-- Every 5 minutes the bot looks for items closed since the last look and tells, in Chat,
+- Each new item is told in Chat to the people in `DOMAIN_SERVICE_LEARNING_NOTIFY`.
+- Every `DOMAIN_SERVICE_LEARNING_CHECK__EVERY` (5 minutes) the bot looks for items closed since the last look and tells, in Chat,
   the person who asked for each one.
 
-The GitLab host is `CHAT_AGENT_GITLAB_URL`.
+The GitLab host is `CLIENT_LEARNING_GITLAB_URL`.
 
 ## Token stores
 
 The user tokens (`/token`, the AI logins, the AI and model choices, webhook tokens) live in
-one store, picked by `CHAT_AGENT_TOKEN_STORE`. Each store reads its own settings; a missing
+one store, picked by `DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION`. Each store reads its own settings; a missing
 one refuses the start with its name. Permissions per store: [install](install.md#3-token-store).
 
-| `CHAT_AGENT_TOKEN_STORE` | Where | One user token is |
+| Store | Where | One user token is |
 |---|---|---|
-| `gcp-secret-manager` | GCP Secret Manager of `CHAT_AGENT_TOKEN_PROJECT` | secret `chat-agent-<tenant>-user-<kind>-<sha256(email)[:32]>` |
-| `vault` | HashiCorp Vault KV v2 at `CHAT_AGENT_VAULT_ADDR` | entry `<mount>/chat-agent/<tenant>/user/<kind>/<sha256(email)[:32]>`, key `token` |
+| `secretmanager` | GCP Secret Manager of `CLIENT_GOOGLE_TOKEN__PROJECT` | secret `chat-agent-<tenant>-user-<kind>-<sha256(email)[:32]>` |
+| `vault` | HashiCorp Vault KV v2 at `DATASTORE_CREDENTIAL_VAULT_ADDRESS` | entry `<mount>/chat-agent/<tenant>/user/<kind>/<sha256(email)[:32]>`, key `token` |
 | `kubernetes` | Kubernetes Secrets of the cluster the pod runs in, with the pod's account | Secret `chat-agent-<sha256(tenant/kind/email)[:40]>`, key `token` |
 
-Another store (AWS Secrets Manager, Azure Key Vault, ...) is one module in
-`src/chat_agent/adapters/` with an `open_store(env, tenant, timeout)` and one line in
-`adapters/token_stores.py`; nothing else changes.
+Another store (AWS Secrets Manager, Azure Key Vault, ...) is one package under
+`internal/pkg/datastore/credential/` that implements `credential.Repository`, and one choice
+of the implementation; nothing else changes.

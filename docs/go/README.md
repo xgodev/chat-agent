@@ -1,20 +1,20 @@
 # Go instead of Python
 
 Decided by João on 2026-12-06: "não quero usar python em tudo", "python não performa". The bot
-moves to Go (`github.com/xgodev/boost`); Python stays only where there is no other way.
+is written in Go (`github.com/xgodev/boost`); Python stays only where there is no other way.
+The move is done: the Python bot is gone from the repo (plan:
+`docs/superpowers/plans/2026-12-06-go-rewrite.md`).
 
-## What moves to Go
+## What is in Go
 
-- The whole bot: HTTP/WebSocket doors, Pub/Sub, commands, tenant config, credentials, tokens,
-  conversations, outbox, images, marketplace, learning.
-- The Claude agent: `claude-agent-sdk` (Python) only starts the `claude` CLI with
-  `--output-format stream-json --input-format stream-json` and reads its lines
-  (`claude_agent_sdk/_internal/transport/subprocess_cli.py`). Go starts the same CLI the same way.
-- The bot's own MCP servers (chat, docs, learning), today in-process Python tools, become MCP
-  servers in Go.
-- The docs RAG (`onnxruntime` + `tokenizers` today): Go through ONNX Runtime and tokenizers bindings.
-- The web channel (`docs/superpowers/specs/2026-12-06-web-channel-design.md`) is built in Go,
-  not FastAPI.
+- The whole bot: the HTTP and Pub/Sub doors, commands, tenant config, credentials, tokens,
+  conversations, outbox, images, marketplace, learning (`internal/`).
+- The agents: the Claude CLI (`-p --output-format stream-json`) and the Gemini CLI, started by
+  `agent-session` as the agent user.
+- The bot's own MCP servers (chat, docs, learning), on the pod's own port.
+- The docs RAG: a Go BPE tokenizer and ONNX Runtime through `onnxruntime_go` (cgo); the image
+  takes the onnxruntime C library from the official wheel.
+- The web channel (`docs/superpowers/specs/2026-12-06-web-channel-design.md`) is built in Go.
 
 ## What stays in Python
 

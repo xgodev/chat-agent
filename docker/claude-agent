@@ -1,5 +1,5 @@
 #!/bin/sh
-# The agent CLI of each question (CHAT_AGENT_AGENT_CLI): runs as the agent user (uid 1001),
+# The agent CLI of each question (INTERNAL_PKG_CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM): runs as the agent user (uid 1001),
 # without the bot's groups and without capabilities. The manifest's initContainer puts in
 # the pod's iptables a REJECT to the metadata server (169.254.0.0/16) from that uid, so
 # nothing of the question gets a token of the pod's account. Only the bot (group bot) runs
@@ -7,4 +7,4 @@
 # /home/agent) is the agent's HOME: on disk, the plugins CliPlugins installs survive a
 # restart.
 exec /usr/local/libexec/chat-agent/setpriv --reuid=agent --regid=agent --clear-groups \
-    --inh-caps=-all env HOME="${CHAT_AGENT_AGENT_HOME:-/home/agent}" /app/.venv/bin/chat-agent-session "$@"
+    --inh-caps=-all env HOME="${CHAT_AGENT_AGENT_HOME:-/home/agent}" /usr/local/bin/agent-session "$@"

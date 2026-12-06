@@ -15,10 +15,12 @@ import (
 	"strings"
 )
 
-// The env vars the bot hands to the session; every other CHAT_AGENT_ var is dropped.
+// BotPrefixes start the bot's own settings (its tokens among them): the session drops every
+// var that starts with one, but the ones below that the bot hands to the session.
+var BotPrefixes = []string{"CHAT_AGENT_", "INTERNAL_PKG_", "BOOST_"}
+
+// The env vars the bot hands to the session.
 const (
-	// BotPrefix starts every setting of the bot.
-	BotPrefix = "CHAT_AGENT_"
 	// InstructionsFileEnv is the bot's instructions in the downloaded marketplace, copied into
 	// each question's folder as CLAUDE.md or GEMINI.md.
 	InstructionsFileEnv = "CHAT_AGENT_INSTRUCTIONS_FILE"
@@ -73,11 +75,21 @@ var gitLogins = [][3]string{
 func AgentEnv(env map[string]string) map[string]string {
 	result := make(map[string]string, len(env))
 	for key, value := range env {
-		if !strings.HasPrefix(key, BotPrefix) || kept[key] {
+		if kept[key] || !bot(key) {
 			result[key] = value
 		}
 	}
 	return result
+}
+
+// bot tells whether key is one of the bot's own settings.
+func bot(key string) bool {
+	for _, prefix := range BotPrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // questionEnv returns, through f, the env of one question: the user's tokens, with gcloud, kubectl and git set up

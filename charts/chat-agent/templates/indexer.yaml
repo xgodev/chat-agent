@@ -29,12 +29,13 @@ spec:
         - name: indexer
           image: {{ include "chat-agent.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [/usr/local/bin/chat-agent-indexer]
           ports:
             - {name: http, containerPort: {{ .Values.indexer.port }}}
           env:
-            - {name: PORT, value: {{ .Values.indexer.port | quote }}}
-            - {name: CHAT_AGENT_MODE, value: indexer}
-            - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
+            - {name: BOOST_FACTORY_ECHO_PORT, value: {{ .Values.indexer.port | quote }}}
+            - {name: INTERNAL_PKG_DOMAIN_SERVICE_DOCS_INDEXER_DIRECTORY, value: /data/docs}
+            - {name: INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL__DIRECTORY, value: /data/docs-model}
             {{- with include "chat-agent.marketplaceEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "chat-agent.extraEnv" (dict "root" . "env" .Values.indexer.env "secretEnv" .Values.indexer.secretEnv) | trim }}{{ . | nindent 12 }}{{ end }}
           readinessProbe: {httpGet: {path: /healthz, port: http}}

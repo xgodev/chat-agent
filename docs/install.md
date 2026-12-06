@@ -53,8 +53,9 @@ GHCR access.
 
 ### What it holds
 
-The image holds the bot (Python 3.12, `/app/.venv`) and everything the agent may run:
-Claude Agent SDK (with its bundled Claude CLI), Gemini CLI 0.71.1, Playwright MCP 0.0.86 on
+The image holds the bot (Go: `chat-agent`, `chat-agent-pubsub`, `chat-agent-indexer` and
+`agent-session` in `/usr/local/bin`, with the onnxruntime library) and everything the agent
+may run: the Claude CLI, Gemini CLI 0.71.1, Playwright MCP 0.0.86 on
 `chromium-headless-shell`, git, Node/npm, Java 21 and Maven, Go and golangci-lint, helm,
 kubectl, gcloud with `gke-gcloud-auth-plugin`, ripgrep, jq, Graphviz, and matplotlib,
 openpyxl and python-docx on the system Python.
@@ -63,13 +64,14 @@ Defaults set by the image:
 
 | Variable | Value |
 |---|---|
-| `CHAT_AGENT_TENANT_FILE` | `/etc/chat-agent/tenant.json` |
-| `CHAT_AGENT_AGENT_CLI` | `/usr/local/bin/claude-agent` |
-| `CHAT_AGENT_BROWSER_MCP` | `/usr/local/bin/browser-mcp` |
-| `PORT` | `8080` |
+| `INTERNAL_PKG_DOMAIN_SERVICE_TENANT_LOADER_FILE` | `/etc/chat-agent/tenant.json` |
+| `INTERNAL_PKG_CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM` | `/usr/local/bin/claude-agent` |
+| `INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` | `/usr/local/bin/browser-mcp` |
 
 The entrypoint is `tini`, which reaps the processes each question leaves behind, and the
-command is `/app/.venv/bin/chat-agent`. The container runs as user `bot` (uid 1000).
+command is `/usr/local/bin/chat-agent` (HTTP, port `BOOST_FACTORY_ECHO_PORT`, default
+8080); the Pub/Sub door and the indexer are the same image with the command
+`/usr/local/bin/chat-agent-pubsub` or `/usr/local/bin/chat-agent-indexer`. The container runs as user `bot` (uid 1000).
 
 ### Two users
 
@@ -82,7 +84,8 @@ command is `/app/.venv/bin/chat-agent`. The container runs as user `bot` (uid 10
 
 The agent must not reach the metadata server, or it would get the pod's token. The pod
 does that with an iptables rule (see the pod below). The bot also removes its own
-`CHAT_AGENT_*` settings (the marketplace token among them) from the agent's environment.
+settings (`INTERNAL_PKG_*`, `BOOST_*`, `CHAT_AGENT_*`; the marketplace token among them) from
+the agent's environment.
 
 ## 2. Google Cloud resources
 
@@ -91,15 +94,15 @@ account:
 
 | Resource | Setting | What the account needs |
 |---|---|---|
-| Secret Manager in one project (token store `gcp-secret-manager`, the default) | `CHAT_AGENT_TOKEN_PROJECT` | Create secrets, add versions and read them (each user token is a secret) |
-| A GCS bucket (optional) | `CHAT_AGENT_HISTORY_BUCKET` | Read, write and delete objects |
-| A service account that signs links (optional) | `CHAT_AGENT_IMAGE_SIGNER` | The pod account may call its `signBlob` (Service Account Token Creator); it reads the bucket |
-| The Chat app's service account (optional) | `CHAT_AGENT_CHAT_SERVICE_ACCOUNT` | The pod account may impersonate it (Service Account Token Creator) |
-| A Pub/Sub subscription (Pub/Sub mode) | `CHAT_AGENT_SUBSCRIPTION` | Subscriber on it |
+| Secret Manager in one project (token store `secretmanager`) | `INTERNAL_PKG_CLIENT_GOOGLE_TOKEN__PROJECT` | Create secrets, add versions and read them (each user token is a secret) |
+| A GCS bucket (the `gcs` adapters) | `INTERNAL_PKG_CLIENT_GOOGLE_BUCKET` | Read, write and delete objects |
+| A service account that signs links (optional) | `INTERNAL_PKG_CLIENT_GOOGLE_IMAGE__SIGNER` | The pod account may call its `signBlob` (Service Account Token Creator); it reads the bucket |
+| The Chat app's service account (optional) | `INTERNAL_PKG_CLIENT_GOOGLE_CHAT__SERVICE__ACCOUNT` | The pod account may impersonate it (Service Account Token Creator) |
+| A Pub/Sub subscription (Pub/Sub mode) | `BOOST_BOOTSTRAP_FUNCTION_ADAPTER_PUBSUB_SUBSCRIPTIONS` | Subscriber on it |
 
 What the bot stores:
 
-- With the `gcp-secret-manager` token store, secrets `chat-agent-<tenant>-user-<kind>-<hash>`, labels `app=chat-agent` and
+- With the `secretmanager` token store, secrets `chat-agent-<tenant>-user-<kind>-<hash>`, labels `app=chat-agent` and
   `tenant=<tenant>`, where `<hash>` is the first 32 hex digits of the sha256 of the
   user's email. They hold the users' tokens, AI choice, model choice, webhook tokens and
   the DM space of each person.
@@ -111,21 +114,22 @@ What the bot stores:
   - `<tenant>/outbox/<space>.json`: what the bot posted outside an answer, read by the
     next question in that chat.
 
-Without a bucket nothing is remembered between questions and answers carry no images or
-files. Without `CHAT_AGENT_IMAGE_SIGNER`, the links are signed by
-`CHAT_AGENT_CHAT_SERVICE_ACCOUNT`; with neither, there are no images or files.
+Without the `gcs` adapters ([adapters](configuration.md#adapters)) nothing is remembered
+between restarts and answers carry no images or files. Without
+`INTERNAL_PKG_CLIENT_GOOGLE_IMAGE__SIGNER`, the links are signed by
+`INTERNAL_PKG_CLIENT_GOOGLE_CHAT__SERVICE__ACCOUNT`.
 
 The tenant name prefixes every secret and object, so several tenants may share one
 project and one bucket.
 
 ## 3. Token store
 
-`CHAT_AGENT_TOKEN_STORE` picks where the user tokens live ([token
+`INTERNAL_PKG_DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION` picks where the user tokens live ([token
 stores](configuration.md#token-stores)). What each store needs:
 
-- `gcp-secret-manager` (default): the Secret Manager permissions of section 2.
-- `vault`: a KV v2 engine (`CHAT_AGENT_VAULT_MOUNT`, default `secret`) and a Vault token
-  in `CHAT_AGENT_VAULT_TOKEN_FILE`, usually written and renewed by the Vault Agent
+- `secretmanager` (the chart's default): the Secret Manager permissions of section 2.
+- `vault`: a KV v2 engine (`INTERNAL_PKG_DATASTORE_CREDENTIAL_VAULT_MOUNT`, default
+  `secret`) and a Vault token in `INTERNAL_PKG_DATASTORE_CREDENTIAL_VAULT_TOKEN__FILE`, usually written and renewed by the Vault Agent
   injector. Its policy:
 
   ```hcl
@@ -135,7 +139,7 @@ stores](configuration.md#token-stores)). What each store needs:
   ```
 
 - `kubernetes`: the pod's own account may handle Secrets in the token namespace
-  (`CHAT_AGENT_TOKEN_NAMESPACE`, default the pod's). Keep that namespace for the bot: who
+  (`INTERNAL_PKG_DATASTORE_CREDENTIAL_KUBERNETES_NAMESPACE`, default the pod's). Keep that namespace for the bot: who
   can read Secrets there reads every user token. For the same reason the agent (uid 1001)
   must not reach the cluster API with the pod's account. The chart (section 5) creates the
   Role below and blocks the API for the agent; without the chart, add an init container whose
@@ -165,21 +169,22 @@ In the Google Cloud console, Google Chat API > Configuration:
 1. App name, avatar URL `https://<public host>/bot.png` (the bot serves it), description.
 2. Turn on "Receive 1:1 messages" and "Join spaces and group conversations".
 3. Connection settings, one of:
-   - **HTTP endpoint URL**: `https://<public host>/`. Set `CHAT_AGENT_AUDIENCE` to that
+   - **HTTP endpoint URL**: `https://<public host>/`. Set `INTERNAL_PKG_CLIENT_GOOGLE_AUDIENCE` to that
      same URL: the bot checks that each request carries a Google Chat ID token
      (issuer `chat@system.gserviceaccount.com`) for that audience, and answers 401
-     otherwise.
-   - **Cloud Pub/Sub**: a topic Chat publishes to and a subscription on it. Set
-     `CHAT_AGENT_MODE=pubsub` and `CHAT_AGENT_SUBSCRIPTION=projects/<project>/subscriptions/<name>`.
-     The bot pulls the events and needs no public endpoint; it then serves only
-     `GET /healthz`.
+     otherwise (`INTERNAL_PKG_DOMAIN_SERVICE_REQUEST_VERIFIER_IMPLEMENTATION=chat`).
+   - **Cloud Pub/Sub**: a topic Chat publishes to and a subscription on it. Run
+     `chat-agent-pubsub` with `BOOST_BOOTSTRAP_FUNCTION_ADAPTER_PUBSUB_SUBSCRIPTIONS=<name>`
+     and `BOOST_FACTORY_GCP_PUBSUB_API__OPTIONS_PROJECT__ID=<project>`. The bot pulls the
+     events and needs no public endpoint; its port serves only `GET /healthz` and the
+     agent's MCP servers, inside the pod (no `/webhook`, no OAuth callback).
 4. Slash commands (optional): `/token`, `/ia`, `/model`, `/new`, `/sync`, `/webhook`. The
    bot also takes them typed as plain text starting with `/`, so registering them only
    adds them to Chat's menu.
 
 The bot posts with the `chat.bot` scope. That scope only works for a service account of
 the Chat app's project: when the pod runs in another project, set
-`CHAT_AGENT_CHAT_SERVICE_ACCOUNT` to a service account of the app's project and let the
+`INTERNAL_PKG_CLIENT_GOOGLE_CHAT__SERVICE__ACCOUNT` to a service account of the app's project and let the
 pod account impersonate it.
 
 ## 5. The pod (Helm chart)
@@ -203,14 +208,14 @@ marketplace:
   url: https://github.com/acme/marketplace.git
   tokenKey: plugin-token
 tokenStore:
-  type: gcp-secret-manager     # or vault, or kubernetes (the chart adds its Role)
+  type: secretmanager          # or vault, or kubernetes (the chart adds its Role)
 chat:
   env:
-    CHAT_AGENT_AUDIENCE: https://chat-agent.acme.example/
-    CHAT_AGENT_TOKEN_PROJECT: acme-chat-agent
-    CHAT_AGENT_HISTORY_BUCKET: acme-chat-agent-history
+    INTERNAL_PKG_CLIENT_GOOGLE_AUDIENCE: https://chat-agent.acme.example/
+    INTERNAL_PKG_CLIENT_GOOGLE_TOKEN__PROJECT: acme-chat-agent
+    INTERNAL_PKG_CLIENT_GOOGLE_BUCKET: acme-chat-agent-history
   secretEnv:
-    CHAT_AGENT_ISSUE_TOKEN: issue-token
+    INTERNAL_PKG_CLIENT_LEARNING_GITLAB_TOKEN: issue-token
 ingress:
   enabled: true                # Google Chat calls the pod over https
   host: chat-agent.acme.example
@@ -237,24 +242,24 @@ Any other variable of the [configuration](configuration.md) goes in `chat.env` (
 ### The docs indexer (optional)
 
 With a `docs_path` in the tenant, `search_docs` needs one indexer per company, shared by
-every chat instance: the same image, in indexer mode, with a volume for the model and the
+every chat instance: the same image running `chat-agent-indexer`, with a volume for the model and the
 vectors. With the default local model (`onnx`) it needs no cloud identity, no token store
 and no Chat access. `indexer.enabled: true` deploys it with its volume
 (`indexer.persistence`) and its internal Service, and points the chat instances at it
-(`CHAT_AGENT_DOCS_URL`):
+(`INTERNAL_PKG_CLIENT_DOCS_REMOTE_URL`):
 
 ```yaml
 indexer:
   enabled: true
   env:
-    CHAT_AGENT_DOCS_THREADS: "2"
+    INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_THREADS: "2"
     # Or a cloud model instead of the local one:
-    # CHAT_AGENT_DOCS_EMBEDDER: voyage
-    # CHAT_AGENT_DOCS_MODEL: voyage-3.5
+    # INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_NAME: voyage
+    # INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL: voyage-3.5
   # secretEnv:
-  #   CHAT_AGENT_VOYAGE_API_KEY: voyage-key
-  # Vertex AI: CHAT_AGENT_DOCS_EMBEDDER=vertex, CHAT_AGENT_VERTEX_PROJECT,
-  # CHAT_AGENT_DOCS_MODEL, and a Google identity allowed to call Vertex AI.
+  #   INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_VOYAGE__KEY: voyage-key
+  # Vertex AI: INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_NAME=vertex, ..._VERTEX__PROJECT,
+  # ..._MODEL, and a Google identity allowed to call Vertex AI.
 ```
 
 Keep the indexer's Service internal (ClusterIP, as the chart makes it): the searches carry no
@@ -265,12 +270,12 @@ Notes:
 - At startup the bot clones the marketplace before it serves; the plugins the marketplace
   depends on are installed afterwards, in the background, so the liveness probe is not
   held.
-- Each question is a CLI process; `CHAT_AGENT_MAX_CONCURRENT` (default 4) caps how many run
+- Each question is a CLI process; `INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` (default 4) caps how many run
   at once. Size the pod's CPU and memory for that many CLIs plus a headless Chromium each.
-- The indexer's `CHAT_AGENT_DOCS_MODEL_DIR` should be on a volume that survives restarts:
+- The indexer's model and vectors folders (the chart puts both on its volume) should be on a volume that survives restarts:
   the local model is downloaded there once and the vectors are kept there, so a restart
   only embeds what changed. With `onnx`, size the indexer's CPU for
-  `CHAT_AGENT_DOCS_THREADS`; the chat pods need no CPU nor memory for the model.
+  `INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_THREADS`; the chat pods need no CPU nor memory for the model.
 - In HTTP mode the endpoint must be reachable by Google Chat over https.
 
 Next: [configuration](configuration.md), then [usage](usage.md).

@@ -4,13 +4,17 @@ package chatagentpubsub
 
 import (
 	"go.uber.org/fx"
+
+	multiserverfx "github.com/xgodev/boost/fx/modules/extra/multiserver"
 )
 
-// Modules returns the doors of app chat-agent-pubsub:
+// Modules returns the doors of app chat-agent-pubsub and the multiserver that runs its servers:
 //
 //	fxfact.NewApp(chatagentpubsub.Modules()...).Run()
 func Modules() []fx.Option {
 	return []fx.Option{
+		RestModule(),
 		FunctionModule(),
+		multiserverfx.Module(),
 	}
 }

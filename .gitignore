@@ -1,8 +1,4 @@
 .solvers/
 .customer-names
 .dev-rules/
-.venv/
-__pycache__/
-.coverage
 .superpowers/
-*.egg-info/

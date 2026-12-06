@@ -14,6 +14,7 @@ import (
 	impl_verifier_93a10466 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/request/verifier"
 	gen_search_9d47675b "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-indexer/rest/handler/search"
 	gen_door_9e1f22b7 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/function/door"
+	gen_mcp_4ada6225 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/rest/handler/mcp"
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
 	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
@@ -43,6 +44,7 @@ func Module() fx.Option {
 	return fx.Options(
 		gen_search_9d47675b.NewModule(),
 		gen_door_9e1f22b7.NewModule(),
+		gen_mcp_4ada6225.NewModule(),
 		gen_event_db8e1835.NewModule(),
 		gen_mcp_13f5b1af.NewModule(),
 		gen_oauth_7b7892d3.NewModule(),

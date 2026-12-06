@@ -20,7 +20,7 @@ The bot remembers the conversation of a subject, per person:
 - In a space, the subject is the thread. To start from scratch, ask outside it.
 - In private, the subject lasts until 30 minutes without a message or until `/new`.
 
-This needs `CHAT_AGENT_HISTORY_BUCKET` (or local mode).
+This needs the `gcs` conversations (or local mode, until a restart).
 
 ## First use: the AI login
 
@@ -50,7 +50,7 @@ Two ways:
 | `/model` | anywhere | Shows the current model |
 | `/model <name>` | anywhere | Switches the model: Claude `opus`, `sonnet`, `haiku`; Gemini `pro`, `flash`, `flash-lite` |
 | `/new` | private | Closes the subject: the next question starts from scratch |
-| `/sync` | anywhere | Refreshes the marketplace now (with `CHAT_AGENT_MARKETPLACE_ROOT` it says it is fixed) |
+| `/sync` | anywhere | Refreshes the marketplace now (with a fixed `..._MARKETPLACE_LOADER_ROOT` it says so) |
 | `/webhook <system>` | private | Issues the token a system uses to send messages through the bot |
 | `/webhook revoke <system>` | anywhere | Turns that system's token off |
 | `/webhook` | space | Shows the space id, to use as `to` |
@@ -107,4 +107,4 @@ Besides the tenant's `tools` and the marketplace skills, the bot gives each ques
   "Message from <asker>".
 - `search_docs`, when the docs search is on.
 - `search` and `record` of the learning queue, when it is on.
-- A headless browser, when `CHAT_AGENT_BROWSER_MCP` is set, limited to the allowed sites.
+- A headless browser, when the browser is set ([configuration](configuration.md#the-bot)), limited to the allowed sites.

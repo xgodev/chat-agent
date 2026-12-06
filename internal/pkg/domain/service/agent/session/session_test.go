@@ -55,7 +55,8 @@ func TestClaude(t *testing.T) {
 	var stderr bytes.Buffer
 	code := Process{CLI: script(t, claudeCLI), Stdout: io.Discard, Stderr: &stderr}.Run([]string{"-p", "x"}, map[string]string{
 		"OUT": out, "HOME": home, "PATH": os.Getenv("PATH"),
-		"CHAT_AGENT_PLUGIN_TOKEN": "secret", GCPEnv: `{"type": "x"}`, "GITLAB_TOKEN": "g", "BITBUCKET_TOKEN": "b",
+		"CHAT_AGENT_PLUGIN_TOKEN": "secret", "INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN": "secret",
+		"BOOST_FACTORY_ECHO_PORT": "8080", GCPEnv: `{"type": "x"}`, "GITLAB_TOKEN": "g", "BITBUCKET_TOKEN": "b",
 		SessionDirEnv: handoff, SessionIDEnv: "s1", InstructionsFileEnv: instructions, QuestionEnv: "why?",
 		AttachmentsEnv: attachments,
 	})
@@ -68,6 +69,8 @@ func TestClaude(t *testing.T) {
 	assert.Equal(t, "new\n", read(t, filepath.Join(handoff, Outgoing)))
 	env := read(t, filepath.Join(out, "env"))
 	assert.NotContains(t, env, "CHAT_AGENT_")
+	assert.NotContains(t, env, "INTERNAL_PKG_")
+	assert.NotContains(t, env, "BOOST_")
 	assert.Contains(t, env, "GOOGLE_APPLICATION_CREDENTIALS=")
 	assert.Contains(t, env, "GIT_CONFIG_COUNT=2")
 	assert.Contains(t, env, `GIT_CONFIG_VALUE_0=!f() { test "$1" = get && printf 'username=oauth2\npassword=%s\n' "$GITLAB_TOKEN"; }; f`)
