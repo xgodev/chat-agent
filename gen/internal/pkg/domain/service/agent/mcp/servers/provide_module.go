@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/fx"
 
+	gen_remote_71a7ee1d "github.com/xgodev/chat-agent/gen/internal/pkg/client/docs/remote"
 	gen_learning_9e168bcc "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/learning"
 	gen_local_3656be82 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/webhook/sender/local"
 	src_servers_56b3e6df "github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp/servers"
@@ -22,6 +23,7 @@ func ProvideModule() fx.Option {
 
 	ProvideOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp/servers.Provide",
+			gen_remote_71a7ee1d.ProvideModule(),
 			OptionsModule(),
 			gen_learning_9e168bcc.ProvideModule(),
 			gen_local_3656be82.NewModule(),

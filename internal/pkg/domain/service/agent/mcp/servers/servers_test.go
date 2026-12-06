@@ -5,18 +5,20 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/xgodev/chat-agent/internal/pkg/client/docs/remote"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/learning"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/learning/queue"
 )
 
 func TestProvide(t *testing.T) {
 	for _, off := range []*learning.Learning{nil, {}} {
-		endpoints, closeIt := Provide(&Options{URL: "http://bot/mcp"}, nil, off).Open("ana@x.com")
+		endpoints, closeIt := Provide(&Options{URL: "http://bot/mcp"}, nil, off, nil).Open("ana@x.com")
 		assert.Equal(t, "http://bot/mcp/chat", endpoints["chat"].URL)
 		assert.NotContains(t, endpoints, "learn")
 		closeIt()
 	}
-	endpoints, closeIt := Provide(&Options{URL: "http://bot/mcp"}, nil, &learning.Learning{Queue: &queue.Fake{}}).Open("ana@x.com")
+	endpoints, closeIt := Provide(&Options{URL: "http://bot/mcp"}, nil, &learning.Learning{Queue: &queue.Fake{}}, remote.New("http://indexer", nil, "docs", nil)).Open("ana@x.com")
 	defer closeIt()
 	assert.Equal(t, "http://bot/mcp/learn", endpoints["learn"].URL)
+	assert.Equal(t, "http://bot/mcp/docs", endpoints["docs"].URL)
 }
