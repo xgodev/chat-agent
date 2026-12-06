@@ -15,7 +15,7 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 | `CHAT_AGENT_MARKETPLACE_ROOT` | — | A fixed local checkout instead of a clone; wins over the URL |
 | `CHAT_AGENT_TENANT_FILE` | `tenant.json` (image: `/etc/chat-agent/tenant.json`) | The tenant config |
 | `CHAT_AGENT_LOCAL` | — | `1`: replies go to the log, no Chat auth, tokens and subjects in memory |
-| `CHAT_AGENT_MODE` | `http` | `http` or `pubsub` |
+| `CHAT_AGENT_MODE` | `http` | `http` or `pubsub` (a chat instance), or `indexer` (the [docs indexer](#docs-search-search_docs), no chat) |
 | `CHAT_AGENT_AUDIENCE` | — | The URL Chat calls, checked in its token. Required in HTTP mode outside local mode |
 | `CHAT_AGENT_SUBSCRIPTION` | — | `projects/<p>/subscriptions/<s>` of the Chat events. Required in Pub/Sub mode |
 | `CHAT_AGENT_PUBLIC_URL` | the audience | Public base URL, used in the webhook URL the bot gives out and in the OAuth callback (`<url>/oauth/callback`). Without it the `oauth` tokens are off |
@@ -36,8 +36,9 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 | `CHAT_AGENT_AGENT_CLI` | `chat-agent-session` next to the Python (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question |
 | `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`) |
 | `CHAT_AGENT_BROWSER_MCP` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; unset: no browser |
-| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Folder of the `search_docs` model and vectors; unset: no `search_docs` |
-| `CHAT_AGENT_DOCS_THREADS` | `1` | CPU threads of that model |
+| `CHAT_AGENT_DOCS_URL` | — | Chat instances: base URL of the docs indexer (e.g. `http://chat-agent-indexer:8080`); unset: no `search_docs` |
+| `CHAT_AGENT_DOCS_MODEL_DIR` | — | Indexer: folder of the embedding model and the vectors. Required in indexer mode; ignored by chat instances |
+| `CHAT_AGENT_DOCS_THREADS` | `1` | Indexer: CPU threads of that model |
 | `CHAT_AGENT_ISSUE_TOKEN` | — | GitLab token that opens learning items; unset: the agent cannot learn |
 | `CHAT_AGENT_GITLAB_URL` | `https://gitlab.com` | GitLab host of the learning queue |
 | `CHAT_AGENT_LEARNING_NOTIFY` | — | Comma-separated emails told in Chat about each new learning item |
@@ -295,16 +296,30 @@ of every URL written in the marketplace plugins' text files.
 
 ## Docs search (`search_docs`)
 
-Set `CHAT_AGENT_DOCS_MODEL_DIR` and the tenant's `docs_path`. The bot then indexes every
-markdown file under `docs_path`, one vector per section (title to next title), with
-voyage-4-nano (ONNX, int8) running on the pod's CPU: no cloud API.
+The index runs in its own process, the **indexer**, shared by every chat instance of the
+company: the same image started with `CHAT_AGENT_MODE=indexer`. Chat instances never load
+the model nor keep vectors.
+
+- **Indexer**: `CHAT_AGENT_MODE=indexer`, `CHAT_AGENT_DOCS_MODEL_DIR`, the same marketplace
+  variables and tenant file as the chat instances, and the tenant's `docs_path`. It keeps
+  its own copy of the marketplace (no plugin is installed: no agent runs there), indexes
+  every markdown file under `docs_path`, one vector per section (title to next title), with
+  voyage-4-nano (ONNX, int8) on its CPU: no cloud API. It serves only `GET /healthz` and
+  `GET /docs/search?question=...&limit=...` (503 until the first index is built).
+- **Chat instances**: `CHAT_AGENT_DOCS_URL` set to the indexer's base URL, and the same
+  `docs_path`. They give the agent `search_docs` (to both Claude and Gemini) and send each
+  search to the indexer; each hit is pointed at the file in the instance's own marketplace
+  copy, so the agent can `Read` it.
+- No `docs_path` or no `CHAT_AGENT_DOCS_URL`: no `search_docs`.
 
 - The model files are downloaded once from Hugging Face (`onnx-community/voyage-4-nano-ONNX`,
   a pinned revision) into the folder; a `.ready` file marks the download done.
 - The vectors are kept in `vectors.db` in the same folder, by the hash of each section:
   a restart or a new commit only embeds what is new.
-- The bot looks for a new marketplace commit to index every 60 seconds; until the first
-  index is built, `search_docs` tells the agent to grep the docs folder instead.
+- The indexer looks for a new marketplace commit to index every 60 seconds; until the first
+  index is built, `search_docs` tells the agent to grep the docs folder instead. An
+  unreachable indexer makes `search_docs` return an error; the rest of the bot keeps
+  working.
 - The agent calls `search_docs` with a question and gets each matching file's path,
   section titles and a snippet, one hit per file.
 

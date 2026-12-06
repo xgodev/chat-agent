@@ -23,7 +23,7 @@ from claude_agent_sdk import (
 from chat_agent.adapters.chat_tools import SERVER as CHAT_SERVER
 from chat_agent.adapters.chat_tools import chat_server
 from chat_agent.adapters.docs_index import SERVER as DOCS_SERVER
-from chat_agent.adapters.docs_index import DocsIndex, docs_server
+from chat_agent.adapters.docs_index import Searcher, docs_server
 from chat_agent.adapters.gitlab_issues import SERVER as LEARNING_SERVER
 from chat_agent.adapters.gitlab_issues import GitLabIssues, learning_server
 from chat_agent.adapters.marketplace import (
@@ -92,7 +92,8 @@ class SdkAgent:
     headless browser's MCP server (Playwright, image's `browser-mcp`); it becomes the
     `browser` server of every question. `issues`, when set, becomes the `learn`
     server: the bot's own GitLab token opens the issues, in this process. `docs`, when
-    set, becomes the `docs` server (`search_docs`), also in this process. `chat`, when
+    set, becomes the `docs` server (`search_docs`), also in this process; the search
+    runs in the indexer. `chat`, when
     set, becomes the `chat` server (`send_message`, signed with who asked).
 
     Without a session the CLI saves no transcript. With one, the transcript goes
@@ -108,7 +109,7 @@ class SdkAgent:
         run_query: Query = query,
         browser: Path | None = None,
         issues: GitLabIssues | None = None,
-        docs: DocsIndex | None = None,
+        docs: Searcher | None = None,
         chat: Webhook | None = None,
     ) -> None:
         self._plugins = plugins

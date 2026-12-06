@@ -311,18 +311,27 @@ def test_without_issue_token_there_is_no_learn_door(tmp_path: Path) -> None:
     assert TestClient(app).post("/learn/mcp").status_code != 401
 
 
-def test_docs_model_dir_opens_the_docs_door_and_indexes_in_the_background(
+class NoNetwork:
+    def __init__(self) -> None:
+        self.urls: list[str] = []
+
+    def get(self, url: str, **_: Any) -> Any:
+        self.urls.append(url)
+        raise requests.ConnectionError("no network")
+
+
+def test_the_docs_url_opens_the_docs_door_without_indexing_here(
     tmp_path: Path,
 ) -> None:
-    class Session:
-        def get(self, url: str, stream: bool, timeout: float) -> Any:
-            raise requests.ConnectionError("sem rede")
-
+    network = NoNetwork()
     local = replace(
         settings(tmp_path, local=True, docs_path="docs"),
-        docs_model_dir=tmp_path / "docs-modelo",
+        docs_url="http://indexer:8080",
+        docs_model_dir=tmp_path / "docs-model",
     )
-    app = build_app(local, session_factory=lambda _: None, docs_session_factory=Session)
+    app = build_app(
+        local, session_factory=lambda _: None, docs_session_factory=lambda: network
+    )
     with TestClient(app) as http:
         assert http.post("/docs/mcp").status_code == 401
     pubsub = replace(local, mode=Mode.PUBSUB, subscription="projects/p/subscriptions/s")
@@ -330,23 +339,104 @@ def test_docs_model_dir_opens_the_docs_door_and_indexes_in_the_background(
         pubsub,
         session_factory=lambda _: None,
         subscriber_client_factory=FakeClient,
-        docs_session_factory=Session,
+        docs_session_factory=lambda: network,
     )
     with TestClient(app) as http:
         assert http.post("/docs/mcp").status_code == 401
+    # Chat mode never downloads the model nor keeps vectors.
+    assert network.urls == []
+    assert not (tmp_path / "docs-model").exists()
 
 
 def test_without_a_docs_path_there_is_no_docs_door(tmp_path: Path) -> None:
+    local = replace(settings(tmp_path, local=True), docs_url="http://indexer:8080")
+    app = build_app(local, session_factory=lambda _: None)
+    assert TestClient(app).post("/docs/mcp").status_code != 401
+
+
+def test_without_a_docs_url_there_is_no_docs_door(tmp_path: Path) -> None:
     local = replace(
-        settings(tmp_path, local=True), docs_model_dir=tmp_path / "docs-modelo"
+        settings(tmp_path, local=True, docs_path="docs"),
+        docs_model_dir=tmp_path / "docs-model",
     )
     app = build_app(local, session_factory=lambda _: None)
     assert TestClient(app).post("/docs/mcp").status_code != 401
 
 
-def test_without_docs_model_dir_there_is_no_docs_door(tmp_path: Path) -> None:
-    app = build_app(settings(tmp_path, local=True), session_factory=lambda _: None)
-    assert TestClient(app).post("/docs/mcp").status_code != 401
+def indexer(tmp_path: Path, **tenant_fields: Any) -> Settings:
+    return replace(
+        settings(tmp_path, local=False, **tenant_fields),
+        mode=Mode.INDEXER,
+        docs_model_dir=tmp_path / "docs-model",
+    )
+
+
+def test_the_indexer_serves_only_health_and_the_searches(tmp_path: Path) -> None:
+    network = NoNetwork()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "billing.md").write_text("# Billing\nprice\n")
+    app = build_app(
+        indexer(tmp_path, docs_path="docs"), docs_session_factory=lambda: network
+    )
+    with TestClient(app) as http:
+        assert http.get("/healthz").json() == {"status": "ok"}
+        deadline = time.monotonic() + 5
+        while not network.urls and time.monotonic() < deadline:
+            time.sleep(0.01)
+        # The model could not be downloaded: no index yet.
+        response = http.get("/docs/search", params={"question": "x"})
+        assert response.status_code == 503
+        assert http.post("/", json=plain_event("hi")).status_code in (404, 405)
+        assert http.post("/docs/mcp").status_code == 404
+    assert network.urls
+
+
+def test_the_indexer_keeps_its_own_marketplace_copy(tmp_path: Path) -> None:
+    remote = Remote(tmp_path)
+    commit = remote.push_files(marketplace_files("v1"))
+    source = PluginSource(
+        url=remote.url,
+        ref="feature/x",
+        directory=tmp_path / "plugin",
+        refresh_minutes=60,
+    )
+    cli = FakeCli()
+    app = build_app(
+        replace(
+            indexer(tmp_path, docs_path="docs"),
+            marketplace_root=None,
+            plugin_source=source,
+        ),
+        cli=cli,
+        docs_session_factory=NoNetwork,
+    )
+    with TestClient(app) as http:
+        assert (tmp_path / "plugin" / commit / "plugins/docs/SKILL.md").exists()
+        assert http.get("/healthz").status_code == 200
+    # No agent runs in the indexer: no plugin is installed.
+    assert installed(cli) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "tenant_fields", "message"),
+    [
+        ({"docs_model_dir": None}, {"docs_path": "docs"}, "CHAT_AGENT_DOCS_MODEL_DIR"),
+        ({}, {}, "docs_path"),
+        (
+            {"marketplace_root": None, "plugin_source": None},
+            {"docs_path": "docs"},
+            "marketplace",
+        ),
+    ],
+)
+def test_the_indexer_needs_a_model_dir_docs_and_a_marketplace(
+    tmp_path: Path,
+    changes: dict[str, Any],
+    tenant_fields: dict[str, object],
+    message: str,
+) -> None:
+    with pytest.raises(ConfigError, match=message):
+        build_app(replace(indexer(tmp_path, **tenant_fields), **changes))
 
 
 def test_webhook_token_from_chat_sends_through_the_http_door(tmp_path: Path) -> None:

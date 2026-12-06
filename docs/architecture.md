@@ -14,7 +14,7 @@ How chat-agent answers a question, from the Chat event to the posted answer.
 | `GeminiAgent` | `adapters/gemini_cli.py` | Runs the Gemini CLI |
 | `agent_session` | `agent_session.py` | Runs as the `agent` user: sets up one question's folder and environment, runs the CLI, deletes it all |
 | Ports | `domain/ports.py` | Interfaces the domain uses: `Credentials`, `Conversations`, `Images`, `Outbox`, `Replier`, `Media`, `Plugins`, `Login`, `Agent` |
-| Adapters | `adapters/` | Port implementations: token stores (Secret Manager, Vault, Kubernetes Secrets, picked in `adapters/token_stores.py`), GCS, Chat API, git marketplace, GitLab, docs index, and in-memory ones for local mode (`adapters/local.py`) |
+| Adapters | `adapters/` | Port implementations: token stores (Secret Manager, Vault, Kubernetes Secrets, picked in `adapters/token_stores.py`), GCS, Chat API, git marketplace, GitLab, docs index and its HTTP client (`adapters/remote_docs.py`), and in-memory ones for local mode (`adapters/local.py`) |
 
 The domain imports no cloud library: a new store (a Vault in the cluster instead of Secret
 Manager, for example) is a new adapter of the same port, wired in `main.py`.
@@ -81,7 +81,8 @@ runs `chat-agent-session`.
 `SdkAgent` calls the Claude Agent SDK with the tenant's `tools`, `max_turns`,
 `system_prompt` and the person's model, loading every plugin of the marketplace and of
 the installed dependency marketplaces. The bot's own tools (`send_message`,
-`search_docs`, the learning queue) are in-process MCP servers.
+`search_docs`, the learning queue) are in-process MCP servers; `search_docs` sends each
+search to the [indexer](#docs-indexer).
 
 ### Gemini
 
@@ -113,10 +114,42 @@ the installed dependency marketplaces. The bot's own tools (`send_message`,
   the end. The browser profile lives in memory.
 - Every secret and object name starts with the tenant name.
 
+## Docs indexer
+
+`search_docs` is answered by the indexer, a separate process (its own pod) shared by every
+chat instance of the company: the same image with `CHAT_AGENT_MODE=indexer`
+(`build_indexer` in `main.py`).
+
+```mermaid
+flowchart LR
+    subgraph chat["chat instances (any number)"]
+        agent["agent: search_docs"]
+        remote["RemoteDocs"]
+    end
+    subgraph indexer["indexer pod"]
+        api["GET /docs/search"]
+        index["DocsIndex<br/>voyage-4-nano, ONNX on CPU"]
+        vol[("volume<br/>model + vectors.db")]
+    end
+    mkt[("Marketplace<br/>git repo")]
+    agent --> remote -->|CHAT_AGENT_DOCS_URL| api --> index --> vol
+    indexer -->|clone every N min| mkt
+    chat -->|clone every N min| mkt
+```
+
+- The indexer keeps its own marketplace copy (git only, no plugin installed), embeds the
+  tenant's `docs_path` every new commit (checked every 60 s) and answers
+  `GET /docs/search` with each hit's file relative to `docs_path`. It also serves
+  `GET /healthz`, nothing else.
+- A chat instance never loads the model. `RemoteDocs` asks the indexer and points each
+  hit at the file in the instance's own marketplace copy, since the indexer's folders do
+  not exist in the chat pod. Claude gets it as an in-process MCP server, Gemini through
+  `/docs/mcp` on `127.0.0.1`, as the other bot tools.
+
 ## Background tasks
 
 | Task | Every | Started when |
 |---|---|---|
 | Marketplace refresh (`git ls-remote`, clone new commit, install dependencies) | `CHAT_AGENT_PLUGIN_REFRESH_MINUTES` | `CHAT_AGENT_MARKETPLACE_URL` set |
-| Docs index of a new commit | 60 s | `CHAT_AGENT_DOCS_MODEL_DIR` and `docs_path` set |
+| Docs index of a new commit (indexer only) | 60 s | `CHAT_AGENT_MODE=indexer` |
 | Closed learning items told to who asked | 5 min | `CHAT_AGENT_ISSUE_TOKEN` and `issues_project` set |

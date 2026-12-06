@@ -217,7 +217,46 @@ spec:
             - {name: CHAT_AGENT_AUDIENCE, value: https://chat-agent.acme.example/}
             - {name: CHAT_AGENT_TOKEN_PROJECT, value: acme-chat-agent}
             - {name: CHAT_AGENT_HISTORY_BUCKET, value: acme-chat-agent-history}
+            - {name: CHAT_AGENT_DOCS_URL, value: "http://chat-agent-indexer:8080"}
+            - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
+          volumeMounts:
+            - {name: tenant, mountPath: /etc/chat-agent}
+      volumes:
+        - name: tenant
+          configMap: {name: chat-agent-tenant}   # holds tenant.json
+```
+
+### The docs indexer (optional)
+
+With a `docs_path` in the tenant, `search_docs` needs one indexer per company, shared by
+every chat instance: the same image, in indexer mode, with a volume for the model and the
+vectors. It needs no cloud identity, no token store and no Chat access.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-agent-indexer
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # one pod at a time on the volume
+  selector:
+    matchLabels: {app: chat-agent-indexer}
+  template:
+    metadata:
+      labels: {app: chat-agent-indexer}
+    spec:
+      containers:
+        - name: indexer
+          image: chat-agent
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: CHAT_AGENT_MODE, value: indexer}
+            - {name: CHAT_AGENT_MARKETPLACE_URL, value: https://github.com/acme/marketplace.git}
             - {name: CHAT_AGENT_DOCS_MODEL_DIR, value: /data/docs-model}
+            - {name: CHAT_AGENT_DOCS_THREADS, value: "2"}
             - {name: CHAT_AGENT_PLUGIN_TOKEN, valueFrom: {secretKeyRef: {name: chat-agent, key: plugin-token}}}
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           livenessProbe: {httpGet: {path: /healthz, port: 8080}}
@@ -226,10 +265,29 @@ spec:
             - {name: data, mountPath: /data}
       volumes:
         - name: tenant
-          configMap: {name: chat-agent-tenant}   # holds tenant.json
+          configMap: {name: chat-agent-tenant}   # the same tenant.json
         - name: data
-          emptyDir: {}
+          persistentVolumeClaim: {claimName: chat-agent-indexer}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: chat-agent-indexer
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-agent-indexer
+spec:
+  selector: {app: chat-agent-indexer}
+  ports: [{port: 8080, targetPort: 8080}]
 ```
+
+The chat Deployment above reaches it through `CHAT_AGENT_DOCS_URL`. Keep the Service
+internal (ClusterIP): the searches carry no credential.
 
 Notes:
 
@@ -238,9 +296,10 @@ Notes:
   held.
 - Each question is a CLI process; `CHAT_AGENT_MAX_CONCURRENT` (default 4) caps how many run
   at once. Size the pod's CPU and memory for that many CLIs plus a headless Chromium each.
-- `CHAT_AGENT_DOCS_MODEL_DIR` should be on a volume that survives restarts: the embedding
-  model is downloaded there once and the vectors are kept there, so a restart only embeds
-  what changed.
+- The indexer's `CHAT_AGENT_DOCS_MODEL_DIR` should be on a volume that survives restarts:
+  the embedding model is downloaded there once and the vectors are kept there, so a restart
+  only embeds what changed. Size the indexer's CPU for `CHAT_AGENT_DOCS_THREADS`; the chat
+  pods need no CPU nor memory for the model.
 - In HTTP mode the endpoint must be reachable by Google Chat over https.
 
 Next: [configuration](configuration.md), then [usage](usage.md).

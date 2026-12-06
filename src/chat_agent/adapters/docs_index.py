@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -94,6 +94,9 @@ class Section:
 @dataclass(frozen=True)
 class Hit:
     path: Path
+    """Where the agent reads the file."""
+    file: str
+    """Relative to the docs folder."""
     trail: str
     snippet: str
     score: float
@@ -237,6 +240,14 @@ class _Loaded:
     matrix: Vector
 
 
+class Searcher(Protocol):
+    """What `search_docs` asks: the index itself or the indexer, over HTTP."""
+
+    async def search(self, question: str, limit: int) -> list[Hit]:
+        """The `limit` best files; `NotReady` or `EmbedError` when there is no answer."""
+        ...
+
+
 class DocsIndex:
     """The index of the newest marketplace commit (`update`); vectors in `cache`."""
 
@@ -280,6 +291,7 @@ class DocsIndex:
             hits.append(
                 Hit(
                     loaded.root / self._docs / file,
+                    file,
                     loaded.trails[row],
                     loaded.snippets[row],
                     float(scores[row]),
@@ -352,12 +364,12 @@ async def keep_indexed(
         await sleep(seconds)
 
 
-def docs_server(index: DocsIndex) -> McpSdkServerConfig:
-    """The `docs` MCP: it runs in the bot's process, which holds the model."""
+def docs_server(index: Searcher) -> McpSdkServerConfig:
+    """The `docs` MCP, in the bot's process; the search itself runs where `index` is."""
     return create_sdk_mcp_server(SERVER, tools=docs_tools(index))
 
 
-def docs_tools(index: DocsIndex) -> list[SdkMcpTool[Any]]:
+def docs_tools(index: Searcher) -> list[SdkMcpTool[Any]]:
     """`search_docs`."""
 
     @tool(

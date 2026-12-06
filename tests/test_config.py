@@ -24,6 +24,7 @@ def test_production_settings_from_env() -> None:
             "CHAT_AGENT_LEARNING_NOTIFY": " a@acme.example, ,B@acme.example ",
             "CHAT_AGENT_DOCS_MODEL_DIR": "/data/docs-model",
             "CHAT_AGENT_DOCS_THREADS": "2",
+            "CHAT_AGENT_DOCS_URL": "http://chat-agent-indexer:8080",
             "PORT": "9000",
         }
     )
@@ -48,6 +49,7 @@ def test_production_settings_from_env() -> None:
         gitlab_url="https://gitlab.example.com",
         docs_model_dir=Path("/data/docs-model"),
         docs_threads=2,
+        docs_url="http://chat-agent-indexer:8080",
     )
 
 
@@ -222,11 +224,21 @@ def test_image_signer_is_optional_and_read_from_env() -> None:
     assert settings.image_signer == "pod@x.iam"
 
 
-def test_without_docs_model_dir_there_is_no_search_docs() -> None:
+def test_without_a_docs_url_there_is_no_search_docs() -> None:
     settings = Settings.from_env(
         {"CHAT_AGENT_MARKETPLACE_ROOT": "/mp", "CHAT_AGENT_LOCAL": "1"}
     )
-    assert (settings.docs_model_dir, settings.docs_threads) == (None, 1)
+    assert (settings.docs_url, settings.docs_model_dir) == (None, None)
+    assert settings.docs_threads == 1
+
+
+def test_the_indexer_needs_no_audience_but_a_model_dir() -> None:
+    base = {"CHAT_AGENT_MARKETPLACE_ROOT": "/mp", "CHAT_AGENT_MODE": "indexer"}
+    with pytest.raises(ConfigError, match="CHAT_AGENT_DOCS_MODEL_DIR is required"):
+        Settings.from_env(base)
+    settings = Settings.from_env({**base, "CHAT_AGENT_DOCS_MODEL_DIR": "/data/model"})
+    assert (settings.mode, settings.audience) == (Mode.INDEXER, None)
+    assert settings.docs_model_dir == Path("/data/model")
 
 
 def test_no_one_is_told_about_learning_by_default() -> None:

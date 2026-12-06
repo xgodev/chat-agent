@@ -108,8 +108,11 @@ that answers a question even when its words differ from the doc's.
   Kubernetes), never by the chat instances. **Why:** (2026-12-06) João: a company can run many
   chat instances; each one indexing on its own repeats the work and the model in every pod.
 - The indexer is the same image started in indexer mode. It keeps the marketplace up to date,
-  embeds the docs and answers `search_docs` over HTTP (MCP). The chat instances only get the
+  embeds the docs and answers the searches over HTTP. The chat instances only get the
   indexer's URL in their config and hand the tool to the agent; they hold no model and no vectors.
+  Each hit names the file relative to `docs_path` and the chat instance points it at its own
+  marketplace copy. **Why:** (2026-12-06) the indexer's folders do not exist in the chat pod,
+  so a path from the indexer cannot be read there.
 - The RAG is optional: a company without it runs no indexer and its agent has no `search_docs`.
 - One vector per section (title to the next title). The embedding model sits behind one
   interface (`Embedder`), chosen in the indexer's config: the open voyage-4-nano (ONNX int8) on

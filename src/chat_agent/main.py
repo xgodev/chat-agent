@@ -45,6 +45,7 @@ from chat_agent.adapters.pubsub_subscriber import (
     SubscriberClient,
     default_subscriber_client,
 )
+from chat_agent.adapters.remote_docs import RemoteDocs, search_api
 from chat_agent.adapters.secret_manager import default_secrets_session
 from chat_agent.adapters.token_refresh import RefreshCredentials
 from chat_agent.adapters.token_stores import TOKEN_STORES, TokenStore
@@ -86,7 +87,7 @@ DOCS_PATH = "/docs"
 CHAT_PATH = "/chat"
 """Where the bot serves the `chat` MCP (`send_message`) to the Gemini CLI."""
 DOCS_CHECK_SECONDS = 60
-"""How often the bot looks for a new marketplace commit to index."""
+"""How often the indexer looks for a new marketplace commit to index."""
 LEARNED_CHECK_SECONDS = 300
 """How often the bot looks for learning items closed since the last look."""
 
@@ -112,9 +113,12 @@ def build_app(
     HTTP mode serves `POST /` with Google Chat auth; Pub/Sub mode pulls the events from
     the subscription and serves only `GET /healthz`. With a public URL and `oauth`
     tokens in the tenant, both also serve the OAuth callback of those MCP servers.
+    Indexer mode serves no chat: see `build_indexer`.
     """
     catalog = load_catalog(settings.tenant_file)
     tenant = catalog.single()
+    if settings.mode is Mode.INDEXER:
+        return build_indexer(settings, tenant, docs_session_factory)
     replier: Replier
     credentials: Credentials
     media: Media | None = None
@@ -175,20 +179,21 @@ def build_app(
         if issues is not None
         else None
     )
-    index = (
-        DocsIndex(
-            OnnxEmbedder(
-                settings.docs_model_dir, docs_session_factory(), settings.docs_threads
-            ),
-            settings.docs_model_dir / CACHE,
+    # `search_docs` runs in the indexer; this instance only points the hits at its
+    # own marketplace copy.
+    remote_docs = (
+        RemoteDocs(
+            settings.docs_url,
+            docs_session_factory(),
+            plugins.root,
             Path(tenant.docs_path),
         )
-        if settings.docs_model_dir is not None and tenant.docs_path is not None
+        if settings.docs_url is not None and tenant.docs_path is not None
         else None
     )
     docs = (
-        DocsDoor(index, f"http://127.0.0.1:{settings.port}{DOCS_PATH}/mcp")
-        if index is not None
+        DocsDoor(remote_docs, f"http://127.0.0.1:{settings.port}{DOCS_PATH}/mcp")
+        if remote_docs is not None
         else None
     )
     chat = ChatDoor(webhook, f"http://127.0.0.1:{settings.port}{CHAT_PATH}/mcp")
@@ -205,7 +210,7 @@ def build_app(
                             settings.agent_cli,
                             browser=settings.browser_mcp,
                             issues=issues,
-                            docs=index,
+                            docs=remote_docs,
                             chat=webhook,
                         ),
                         "gemini": GeminiAgent(
@@ -247,9 +252,7 @@ def build_app(
         )
         door = _pull(subscriber, PubSubDoor(service, replier))
         app = create_health_app(
-            _chain(
-                plugins_lifespan, _indexing(index, plugins), _learned(learned), door
-            ),
+            _chain(plugins_lifespan, _learned(learned), door),
             oauth,
         )
     else:
@@ -257,7 +260,7 @@ def build_app(
             service,
             _verifier(settings),
             replier,
-            _chain(plugins_lifespan, _indexing(index, plugins), _learned(learned)),
+            _chain(plugins_lifespan, _learned(learned)),
             webhook,
             oauth,
         )
@@ -286,6 +289,51 @@ def _renewing(
     return RefreshCredentials(credentials, session_factory(), renewed, timeout)
 
 
+def build_indexer(
+    settings: Settings, tenant: Command, docs_session_factory: Callable[[], Any]
+) -> FastAPI:
+    """The indexer: keeps the marketplace fresh, embeds the tenant's `docs_path` with
+    the model in `CHAT_AGENT_DOCS_MODEL_DIR` (vectors next to it) and serves only
+    `GET /healthz` and the chat instances' searches (`GET /docs/search`)."""
+    if settings.docs_model_dir is None:
+        raise ConfigError("the indexer needs CHAT_AGENT_DOCS_MODEL_DIR")
+    if tenant.docs_path is None:
+        raise ConfigError("the indexer needs a docs_path in the tenant config")
+    index = DocsIndex(
+        OnnxEmbedder(
+            settings.docs_model_dir, docs_session_factory(), settings.docs_threads
+        ),
+        settings.docs_model_dir / CACHE,
+        Path(tenant.docs_path),
+    )
+    plugins, plugins_lifespan = _marketplace(settings)
+    app = create_health_app(_chain(plugins_lifespan, _indexing(index, plugins)))
+    app.include_router(search_api(index))
+    return app
+
+
+def _marketplace(settings: Settings) -> tuple[Plugins, Lifespan | None]:
+    """The indexer's copy of the marketplace: only the git checkout, no plugin is
+    installed, since no agent runs there."""
+    if settings.marketplace_root is not None:
+        return FixedPlugins(settings.marketplace_root), None
+    source = settings.plugin_source
+    if source is None:
+        raise ConfigError("no marketplace source configured")
+    market = GitMarketplace(source.directory, source.url, source.ref, source.token)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        logger.info("marketplace at %s", await market.refresh())
+        task = asyncio.create_task(refresh_every(market, source.refresh_minutes * 60))
+        yield
+        task.cancel()
+        with suppress(asyncio.CancelledError):  # intentional: we cancelled it
+            await task
+
+    return market, lifespan
+
+
 def _oauth(
     settings: Settings,
     tenant: Command,
@@ -310,10 +358,8 @@ def _oauth(
     )
 
 
-def _indexing(index: DocsIndex | None, plugins: Plugins) -> Lifespan | None:
+def _indexing(index: DocsIndex, plugins: Plugins) -> Lifespan:
     """Keep the marketplace docs indexed in the background, once the marketplace is loaded."""
-    if index is None:
-        return None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

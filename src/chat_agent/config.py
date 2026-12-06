@@ -25,12 +25,15 @@ def required_env(env: Mapping[str, str], name: str, store: str) -> str:
 
 
 class Mode(StrEnum):
-    """How Google Chat events reach the bot."""
+    """How Google Chat events reach the bot, or the indexer that serves no chat."""
 
     HTTP = "http"
     """Chat calls `POST /`; the endpoint must be public."""
     PUBSUB = "pubsub"
     """The bot pulls the events from a Pub/Sub subscription; no public endpoint."""
+    INDEXER = "indexer"
+    """No chat: keeps the marketplace docs indexed and answers `search_docs` for the
+    chat instances, which reach it at `CHAT_AGENT_DOCS_URL`."""
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,7 @@ class Settings:
     gitlab_url: str = "https://gitlab.com"
     docs_model_dir: Path | None = None
     docs_threads: int = 1
+    docs_url: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -112,10 +116,13 @@ class Settings:
         token that opens the issues of what it learns (unset: the agent cannot learn).
         `CHAT_AGENT_LEARNING_NOTIFY` is the comma-separated emails told in Chat about
         each new item of that queue (unset: no one).
-        `CHAT_AGENT_DOCS_MODEL_DIR` is where the embedding model of `search_docs` is
-        downloaded and its vectors kept, run with `CHAT_AGENT_DOCS_THREADS` CPU threads
-        (default 1; unset folder: no `search_docs`). The audience is only optional in
-        local mode or in Pub/Sub mode; Pub/Sub mode requires the subscription.
+        `CHAT_AGENT_DOCS_URL` is the indexer's base URL, where the chat instances send
+        `search_docs` (unset: no `search_docs`). `CHAT_AGENT_MODE=indexer` runs the
+        indexer instead of a chat instance: it requires `CHAT_AGENT_DOCS_MODEL_DIR`,
+        where the embedding model is downloaded and the vectors kept, and runs it with
+        `CHAT_AGENT_DOCS_THREADS` CPU threads (default 1). The audience is only optional
+        in local mode, in Pub/Sub mode or in indexer mode; Pub/Sub mode requires the
+        subscription.
         `CHAT_AGENT_TOKEN_STORE` (default `gcp-secret-manager`) names where the user
         tokens are kept; that store reads its own settings from the same environment."""
         root = env.get("CHAT_AGENT_MARKETPLACE_ROOT") or None
@@ -131,6 +138,11 @@ class Settings:
             raise ConfigError(
                 "CHAT_AGENT_AUDIENCE is required unless CHAT_AGENT_LOCAL=1"
                 f" or CHAT_AGENT_MODE={Mode.PUBSUB}"
+            )
+        docs_model_dir = _optional_path(env.get("CHAT_AGENT_DOCS_MODEL_DIR"))
+        if docs_model_dir is None and mode is Mode.INDEXER:
+            raise ConfigError(
+                f"CHAT_AGENT_DOCS_MODEL_DIR is required when CHAT_AGENT_MODE={Mode.INDEXER}"
             )
         subscription = env.get("CHAT_AGENT_SUBSCRIPTION") or None
         if subscription is None and mode is Mode.PUBSUB:
@@ -160,8 +172,9 @@ class Settings:
             issue_token=env.get("CHAT_AGENT_ISSUE_TOKEN") or None,
             learning_notify=_emails(env.get("CHAT_AGENT_LEARNING_NOTIFY", "")),
             gitlab_url=env.get("CHAT_AGENT_GITLAB_URL", "https://gitlab.com"),
-            docs_model_dir=_optional_path(env.get("CHAT_AGENT_DOCS_MODEL_DIR")),
+            docs_model_dir=docs_model_dir,
             docs_threads=int(env.get("CHAT_AGENT_DOCS_THREADS") or 1),
+            docs_url=env.get("CHAT_AGENT_DOCS_URL") or None,
         )
 
 

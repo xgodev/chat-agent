@@ -32,7 +32,7 @@ flowchart LR
         bot["bot (uid 1000)<br/>server, commands,<br/>credentials, subjects"]
         agent["agent (uid 1001)<br/>one Claude or Gemini<br/>CLI per question"]
         browser["headless Chromium<br/>(per question)"]
-        docs["search_docs<br/>(ONNX on CPU)"]
+        docs["search_docs<br/>(asks the indexer)"]
     end
 
     subgraph gcp["Google Cloud"]
@@ -137,7 +137,7 @@ sequenceDiagram
     participant M as Marketplace repo
     participant B as bot
     participant H as agent HOME
-    participant I as docs index
+    participant I as indexer pod
 
     loop every CHAT_AGENT_PLUGIN_REFRESH_MINUTES (or /sync)
         B->>M: git ls-remote <ref>
@@ -147,7 +147,7 @@ sequenceDiagram
         end
     end
     loop every 60 s
-        B->>I: embed new sections of docs_path
+        I->>I: embed new sections of docs_path (its own marketplace copy)
     end
 ```
 
@@ -194,7 +194,7 @@ Besides the tenant's `tools` (`Skill`, `Read`, `Bash`, ...) and every marketplac
 | Tool | When | What it does |
 |---|---|---|
 | `send_message` | always | Posts to a person or space for the asker. |
-| `search_docs` | `CHAT_AGENT_DOCS_MODEL_DIR` + `docs_path` | Finds sections of the company's markdown docs (voyage-4-nano, ONNX, on the pod's CPU). |
+| `search_docs` | `CHAT_AGENT_DOCS_URL` + `docs_path` | Finds sections of the company's markdown docs (voyage-4-nano, ONNX, on the CPU of the indexer pod shared by all chat instances). |
 | `search`, `record` | `CHAT_AGENT_ISSUE_TOKEN` + `issues_project` | The learning queue in GitLab. |
 | Browser (Playwright MCP) | `CHAT_AGENT_BROWSER_MCP` | Headless Chromium, in-memory profile, only `allowed_sites` plus the sites the marketplace mentions. |
 

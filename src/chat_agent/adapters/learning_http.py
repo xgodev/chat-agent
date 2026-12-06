@@ -17,7 +17,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.types import Receive, Scope, Send
 
 from chat_agent.adapters.chat_tools import chat_server
-from chat_agent.adapters.docs_index import DocsIndex, docs_server
+from chat_agent.adapters.docs_index import Searcher, docs_server
 from chat_agent.adapters.gitlab_issues import GitLabIssues, learning_server
 from chat_agent.domain.webhook import Webhook
 
@@ -78,7 +78,7 @@ class LearningDoor(McpDoor):
 class DocsDoor(McpDoor):
     """`docs`: the same server for every question."""
 
-    def __init__(self, index: DocsIndex, url: str) -> None:
+    def __init__(self, index: Searcher, url: str) -> None:
         super().__init__(url, lambda _: docs_server(index))
 
 
