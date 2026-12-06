@@ -19,10 +19,12 @@ import (
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
 	gen_google_7dc85fc3 "github.com/xgodev/chat-agent/gen/internal/pkg/client/google"
 	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
+	gen_agent_a86cddf6 "github.com/xgodev/chat-agent/gen/internal/pkg/client/question/answerer/agent"
 	gen_kubernetes_85cf2d6d "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/kubernetes"
 	gen_vault_9285e025 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/vault"
 	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
 	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
+	gen_loader_ee2ea10e "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/marketplace/loader"
 	gen_receiver_c3bdff5d "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/message/receiver"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
@@ -44,6 +46,7 @@ func Module() fx.Option {
 		gen_ai_e068d382.OptionsModule(),
 		gen_ai_e068d382.ProvideModule(),
 		impl_replier_0b83fd96.ReplierImplementationModule(),
+		gen_agent_a86cddf6.OptionsModule(),
 		impl_verifier_93a10466.VerifierImplementationModule(),
 		impl_conversation_6f41a4f8.RepositoryImplementationModule(),
 		impl_credential_43fa1291.RepositoryImplementationModule(),
@@ -54,6 +57,8 @@ func Module() fx.Option {
 		gen_servers_56b3e6df.ProvideModule(),
 		gen_oauth_e1331514.OptionsModule(),
 		gen_oauth_e1331514.ProvideModule(),
+		gen_loader_ee2ea10e.OptionsModule(),
+		gen_loader_ee2ea10e.ProvideModule(),
 		gen_receiver_c3bdff5d.ProvideModule(),
 		gen_chain_00e5ee79.NewModule(),
 		gen_chain_00e5ee79.OptionsModule(),

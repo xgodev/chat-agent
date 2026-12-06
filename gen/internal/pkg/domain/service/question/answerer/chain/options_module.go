@@ -20,12 +20,8 @@ func init() {
 	config.Add(optionsRoot+".maxConcurrent", 4, "questions answered at the same time; the others wait in line")
 	// env INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_QUESTION__TIMEOUT
 	config.Add(optionsRoot+".questionTimeout", 2*time.Minute, "how long one question may run")
-	// env INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_AGENT
-	config.Add(optionsRoot+".agent", "", "the agent session program that runs the AI CLIs; empty echoes the question (local mode)")
 	// env INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER
 	config.Add(optionsRoot+".browser", "", "the browser MCP command; empty for none")
-	// env INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MARKETPLACE
-	config.Add(optionsRoot+".marketplace", "", "the folder of the tenant's skill marketplace")
 }
 
 var optionsOnce sync.Once

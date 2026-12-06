@@ -15,6 +15,7 @@ import (
 	impl_replier_0b83fd96 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/message/replier"
 	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
 	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
+	gen_loader_ee2ea10e "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/marketplace/loader"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	src_receiver_c3bdff5d "github.com/xgodev/chat-agent/internal/pkg/domain/service/message/receiver"
@@ -38,6 +39,7 @@ func ProvideModule() fx.Option {
 			impl_credential_43fa1291.RepositoryImplementationModule(),
 			impl_outbox_1d9199f4.RepositoryImplementationModule(),
 			gen_oauth_e1331514.ProvideModule(),
+			gen_loader_ee2ea10e.ProvideModule(),
 			gen_chain_00e5ee79.NewModule(),
 			gen_loader_c73ad2a9.NewModule(),
 			fx.Provide(fx.Annotate(src_receiver_c3bdff5d.Provide, fx.ResultTags(`name:"bot"`))),

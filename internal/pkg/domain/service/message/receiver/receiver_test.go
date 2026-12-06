@@ -14,6 +14,7 @@ import (
 	credentials "github.com/xgodev/chat-agent/internal/pkg/datastore/credential/memory"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/credential/oauth"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/marketplace/refresher"
 )
 
 const (
@@ -569,10 +570,12 @@ func TestWithSent(t *testing.T) {
 
 func TestProvide(t *testing.T) {
 	f := setup(t)
-	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, nil, nil)
+	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, nil, nil, &refresher.Loaded{})
 	assert.Equal(t, NoSync, bot.Receive(f.ctx, command(SyncCommand, "", true)).Text)
 	kinds := map[string]entity.CredentialKind{"jira": {OAuth: &entity.OAuthServer{}}}
 	authorizer := oauth.New(f.credentials, kinds, "https://bot", nil)
-	bot = Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, f.deps.Logins, authorizer)
+	bot = Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, f.deps.Logins, authorizer,
+		&refresher.Loaded{Refresher: fakeRefresher{}})
 	assert.Same(t, authorizer, bot.(*receiver).Authorizer)
+	assert.Equal(t, fakeRefresher{}, bot.(*receiver).Plugins)
 }

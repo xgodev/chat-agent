@@ -11,3 +11,14 @@ type Refresher interface {
 	// Refresh loads the latest version and returns its commit.
 	Refresh(ctx context.Context) (string, error)
 }
+
+// Loaded is the marketplace copy the agents read.
+type Loaded struct {
+	// Root returns the folder of the version loaded now.
+	Root func() string
+	// Installed returns the folders of the plugins of other marketplaces installed in the
+	// agent's config, nil for none.
+	Installed func() []string
+	// Refresher refreshes the copy; nil when it is a fixed folder.
+	Refresher Refresher
+}
