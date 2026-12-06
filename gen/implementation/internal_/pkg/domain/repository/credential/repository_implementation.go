@@ -9,15 +9,17 @@ import (
 	"github.com/xgodev/boost/wrapper/config"
 	"go.uber.org/fx"
 
+	gen_kubernetes_85cf2d6d "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/kubernetes"
 	gen_memory_cce73fbd "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/memory"
 	gen_secretmanager_e15a37f6 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/secretmanager"
+	gen_vault_9285e025 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/vault"
 )
 
 // repositoryImplementationKey chooses the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/repository/credential.Repository.
 const repositoryImplementationKey = "internal.pkg.domain.repository.credential.implementation"
 
 func init() {
-	config.Add(repositoryImplementationKey, "memory", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/repository/credential.Repository: memory, secretmanager")
+	config.Add(repositoryImplementationKey, "memory", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/repository/credential.Repository: kubernetes, memory, secretmanager, vault")
 }
 
 // RepositoryImplementation returns the name of the implementation of
@@ -29,7 +31,7 @@ func RepositoryImplementation() string {
 var repositoryImplementationOnce sync.Once
 
 // RepositoryImplementationModule wires the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/repository/credential.Repository
-// named by internal.pkg.domain.repository.credential.implementation (memory, secretmanager; default memory) and only that one.
+// named by internal.pkg.domain.repository.credential.implementation (kubernetes, memory, secretmanager, vault; default memory) and only that one.
 // An unknown name fails the boot. It returns an empty option after the first
 // call, so every consumer can include it.
 func RepositoryImplementationModule() fx.Option {
@@ -37,12 +39,16 @@ func RepositoryImplementationModule() fx.Option {
 
 	repositoryImplementationOnce.Do(func() {
 		switch name := RepositoryImplementation(); name {
+		case "kubernetes":
+			options = gen_kubernetes_85cf2d6d.NewModule()
 		case "memory":
 			options = gen_memory_cce73fbd.NewModule()
 		case "secretmanager":
 			options = gen_secretmanager_e15a37f6.NewModule()
+		case "vault":
+			options = gen_vault_9285e025.NewModule()
 		default:
-			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", repositoryImplementationKey, name, "memory, secretmanager"))
+			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", repositoryImplementationKey, name, "kubernetes, memory, secretmanager, vault"))
 		}
 	})
 

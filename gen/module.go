@@ -15,9 +15,13 @@ import (
 	gen_door_9e1f22b7 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/function/door"
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
 	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
+	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
 	gen_google_7dc85fc3 "github.com/xgodev/chat-agent/gen/internal/pkg/client/google"
+	gen_kubernetes_85cf2d6d "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/kubernetes"
+	gen_vault_9285e025 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/vault"
 	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
+	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
 	gen_receiver_c3bdff5d "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/message/receiver"
 	gen_chain_00e5ee79 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/question/answerer/chain"
 	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
@@ -31,6 +35,7 @@ func Module() fx.Option {
 		gen_door_9e1f22b7.NewModule(),
 		gen_event_db8e1835.NewModule(),
 		gen_mcp_13f5b1af.NewModule(),
+		gen_oauth_7b7892d3.NewModule(),
 		gen_webhook_ecdb2844.NewModule(),
 		impl_downloader_e1a8262e.DownloaderImplementationModule(),
 		impl_publisher_12907406.PublisherImplementationModule(),
@@ -39,9 +44,13 @@ func Module() fx.Option {
 		impl_verifier_93a10466.VerifierImplementationModule(),
 		impl_conversation_6f41a4f8.RepositoryImplementationModule(),
 		impl_credential_43fa1291.RepositoryImplementationModule(),
+		gen_kubernetes_85cf2d6d.OptionsModule(),
+		gen_vault_9285e025.OptionsModule(),
 		impl_outbox_1d9199f4.RepositoryImplementationModule(),
 		gen_servers_56b3e6df.OptionsModule(),
 		gen_servers_56b3e6df.ProvideModule(),
+		gen_oauth_e1331514.OptionsModule(),
+		gen_oauth_e1331514.ProvideModule(),
 		gen_receiver_c3bdff5d.ProvideModule(),
 		gen_chain_00e5ee79.NewModule(),
 		gen_chain_00e5ee79.OptionsModule(),

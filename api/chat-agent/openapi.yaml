@@ -97,6 +97,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /oauth/callback:
+    get:
+      operationId: Callback
+      summary: Saves the login and tells the user to go back to the chat.
+      tags:
+        - oauth
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /webhook:
     post:
       operationId: Send
