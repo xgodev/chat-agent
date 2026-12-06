@@ -1,0 +1,15 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "dev@xgodev": true,
+    "skill-rules@xgodev": true
+  },
+  "extraKnownMarketplaces": {
+    "xgodev": {
+      "source": {
+        "source": "git",
+        "url": "git@github.com:xgodev/claude-plugin.git"
+      }
+    }
+  }
+}

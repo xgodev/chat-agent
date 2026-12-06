@@ -10,5 +10,11 @@ Design in `docs/superpowers/specs/2026-12-05-chat-agent-design.md`.
   referência" to the company where the original bot runs. **How:** before each commit, grep the
   diff for the names listed in the local, untracked `.customer-names` file (one per line) and fix
   every hit.
-- Code, API contract and design docs in English; text the user reads in the chat in the tenant's
-  language.
+- Everything in the repo is in English, always: code, docs, tests, error messages, the default
+  agent instructions and the text the user reads in the chat. **Why:** (2026-12-05) João: "tudo
+  em ingles porra. SEMPRE". **How:** never write another language in a file of this repo; the
+  agent itself answers in the language the user writes in.
+- The core stays generic: the vault (`Credentials`: Secret Manager today, Vault in k8s or
+  others later), the user tokens (one `tokens` entry in the tenant config = one `/token <name>`
+  and its env var) and the docs RAG are interfaces or tenant config, never one customer's
+  setup. **Why:** (2026-12-05) João: "tem que ser generico".

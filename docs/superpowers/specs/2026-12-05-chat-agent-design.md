@@ -73,25 +73,29 @@ thread, download attachment, send image/file (or link), and a stable user id.
 
 ## Credentials (tokens) per company
 
-The core knows no credential type. Each company declares its own in its marketplace
-(`credentials.json`); a new company needs no code change.
+The core knows no credential type besides the AI logins (`claude`, `gemini`). A user token is
+one entry in the tenant config: a name the user types and the environment variable it becomes.
+Adding a token (say `xpto`) is one line of config, no code change; the user then sends
+`/token xpto <value>` in the chat.
 
 ```json
-[
-  {"name": "erp", "scope": "user", "env": "ERP_TOKEN", "guide": "guides/erp.md"},
-  {"name": "db",  "scope": "company", "env": "DB_URL", "by": "profile"}
-]
+"tokens": {
+  "xpto": {"env": "XPTO_TOKEN", "title": "...", "steps": ["..."], "sample": "xp-",
+           "use": "...", "email_env": ""}
+}
 ```
 
-- `scope: "user"`: `/token erp` shows the company's guide (written by the company, in its
-  language, covering Windows/Mac/Linux steps), receives the value and stores it in the vault
-  keyed by tenant + user + type.
-- `scope: "company"`: set once by the operator, never typed in the chat. `by: "profile"` picks the
-  value from the user's profile (e.g. one database role per sector), so access control stays
-  below the AI.
-- At question time the core puts each declared `env` into that question's process only. Skills
-  read the variable; a skill whose credential is missing tells the user which `/token` to run.
-- A credential can be marked required: without it the bot answers only with the `/token` guide.
+- Only `env` is required; `title`, `steps` and `sample` make the `/token xpto` guide (written by
+  the company, in its language), `use` tells the agent what the token opens, and `email_env`
+  also hands the asking user's email (APIs with email + token).
+- The value is stored per tenant + user + token in a vault behind one interface
+  (`Credentials`: get/save). GCP Secret Manager is the first implementation; a Vault running in
+  the cluster, or any other store, is another adapter, never a change in the core.
+- At question time the core puts each token's `env` into that question's process only. Skills
+  read the variable; a skill whose token is missing tells the user which `/token` to run.
+- `credentials` (required before any answer) and `optional_credentials` in the tenant config
+  name tokens; an unknown name refuses the start.
+- Company-wide secrets (set once by the operator, never typed in the chat) are a later step.
 
 ## Generalizations needed when moving the code
 

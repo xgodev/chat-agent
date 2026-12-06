@@ -1,7 +1,7 @@
 """`Agent` on the Gemini CLI, with the skills of every plugin of the tenant's marketplace.
 
 What the CLI does in the pod (its `stream-json` events, how a session resumes, the
-login) was seen with the Gemini CLI 0.71.1 and is written in `docs/multi-ia/README.md`.
+login) was seen with the Gemini CLI 0.71.1 and is written in `docs/architecture.md`.
 """
 
 import asyncio

@@ -10,6 +10,7 @@ the tokens they save with `/token` reach the agent as environment variables.
 - [Configuration](docs/configuration.md): environment variables, `tenant.json`, user tokens,
   the marketplace, docs search, learning queue.
 - [Usage](docs/usage.md): asking, AI login, chat commands, the webhook API.
+- [Architecture](docs/architecture.md): how a question runs, Claude and Gemini, isolation.
 - [Development](docs/development.md): run locally, checks, code layout.
 
 Design: `docs/superpowers/specs/2026-12-05-chat-agent-design.md`.

@@ -9,7 +9,7 @@ The bot acknowledges at once and replaces that message with the answer when the 
 finishes. Files uploaded with the message reach the agent; Google Drive files cannot be
 read yet, and the answer says so.
 
-An answer may carry up to 4 images (charts, diagrams) and files up to 20 MB (Excel, Word,
+An answer may carry up to 4 images (charts, diagrams, 5 MB each) and files up to 20 MB (Excel, Word,
 and others), shown as links that last 7 days. They need the history bucket (see
 [install](install.md)).
 
