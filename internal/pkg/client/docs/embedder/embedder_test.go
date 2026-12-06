@@ -10,7 +10,11 @@ import (
 )
 
 func TestProvide(t *testing.T) {
-	model, err := Provide(&Options{Name: "voyage", VoyageKey: "k", Model: "voyage-4"})
+	model, err := Provide(&Options{Name: "onnx", ModelDirectory: t.TempDir()})
+	require.NoError(t, err)
+	assert.Contains(t, model.Name(), "voyage-4-nano")
+
+	model, err = Provide(&Options{Name: "voyage", VoyageKey: "k", Model: "voyage-4"})
 	require.NoError(t, err)
 	assert.Equal(t, "voyage/voyage-4", model.Name())
 

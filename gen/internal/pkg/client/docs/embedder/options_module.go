@@ -17,7 +17,15 @@ const optionsRoot = "internal.pkg.client.docs.embedder"
 
 func init() {
 	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_NAME
-	config.Add(optionsRoot+".name", "vertex", "the embedding model of the docs index: voyage or vertex")
+	config.Add(optionsRoot+".name", "onnx", "the embedding model of the docs index: onnx (in the pod), voyage or vertex")
+	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL__DIRECTORY
+	config.Add(optionsRoot+".modelDirectory", "/var/lib/chat-agent/model", "where the onnx embedder keeps the model files")
+	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_LIBRARY
+	config.Add(optionsRoot+".library", "/usr/lib/libonnxruntime.so", "the onnxruntime shared library of the onnx embedder")
+	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_THREADS
+	config.Add(optionsRoot+".threads", 1, "the CPU threads of the onnx embedder")
+	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL__HUB
+	config.Add(optionsRoot+".modelHub", "https://huggingface.co", "where the onnx embedder downloads the model from")
 	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_MODEL
 	config.Add(optionsRoot+".model", "", "the model of the embeddings API (voyage or vertex)")
 	// env INTERNAL_PKG_CLIENT_DOCS_EMBEDDER_VOYAGE__KEY
