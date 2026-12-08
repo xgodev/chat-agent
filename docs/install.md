@@ -29,6 +29,17 @@ COPY tenant.json /etc/chat-agent/tenant.json
 The tenant file then travels with the image instead of a mounted ConfigMap (a mounted file
 at `/etc/chat-agent/tenant.json` still wins over the copied one).
 
+The avatar the Chat app shows (`GET /bot.png`) is built into the bot. A tenant's own image
+goes in the same Dockerfile, with the variable that points the bot at it:
+
+```dockerfile
+COPY avatar.png /usr/share/chat-agent/bot.png
+ENV INTERNAL_APP_CHAT__AGENT_REST_HANDLER_AVATAR_FILE=/usr/share/chat-agent/bot.png
+```
+
+Not under `/etc/chat-agent`: the Helm chart mounts the tenant ConfigMap over that folder,
+which would hide the file. A path that cannot be read stops the bot at startup.
+
 ### Pulling from another CI
 
 The package is private, so the tenant's CI logs in to GHCR before the build:
