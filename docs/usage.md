@@ -102,6 +102,9 @@ The webhook is served in HTTP mode only (Pub/Sub mode has no public endpoint).
 | `GET /bot.png` | The app avatar |
 | `GET /healthz` | `{"status": "ok"}` |
 
+The [web chat](configuration.md#web-chat) (`chat-agent-web`) serves the page on `GET /`, its API
+under `/api` and the same `/webhook`, `/bot.png`, `/healthz` and MCP routes.
+
 `/learn/mcp`, `/docs/mcp` and `/chat/mcp` are the bot's MCP servers for the Gemini CLI,
 called on `127.0.0.1` from inside the pod.
 

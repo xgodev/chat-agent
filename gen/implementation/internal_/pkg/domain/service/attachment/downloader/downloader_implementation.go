@@ -11,13 +11,14 @@ import (
 
 	gen_chat_ff8b3b00 "github.com/xgodev/chat-agent/gen/internal/pkg/client/attachment/downloader/chat"
 	gen_none_5bafd809 "github.com/xgodev/chat-agent/gen/internal/pkg/client/attachment/downloader/none"
+	gen_web_e8eaa732 "github.com/xgodev/chat-agent/gen/internal/pkg/client/attachment/downloader/web"
 )
 
 // downloaderImplementationKey chooses the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/attachment/downloader.Downloader.
 const downloaderImplementationKey = "internal.pkg.domain.service.attachment.downloader.implementation"
 
 func init() {
-	config.Add(downloaderImplementationKey, "none", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/attachment/downloader.Downloader: chat, none")
+	config.Add(downloaderImplementationKey, "none", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/attachment/downloader.Downloader: chat, none, web")
 }
 
 // DownloaderImplementation returns the name of the implementation of
@@ -29,7 +30,7 @@ func DownloaderImplementation() string {
 var downloaderImplementationOnce sync.Once
 
 // DownloaderImplementationModule wires the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/attachment/downloader.Downloader
-// named by internal.pkg.domain.service.attachment.downloader.implementation (chat, none; default none) and only that one.
+// named by internal.pkg.domain.service.attachment.downloader.implementation (chat, none, web; default none) and only that one.
 // An unknown name fails the boot. It returns an empty option after the first
 // call, so every consumer can include it.
 func DownloaderImplementationModule() fx.Option {
@@ -41,8 +42,10 @@ func DownloaderImplementationModule() fx.Option {
 			options = gen_chat_ff8b3b00.NewModule()
 		case "none":
 			options = gen_none_5bafd809.NewModule()
+		case "web":
+			options = gen_web_e8eaa732.NewModule()
 		default:
-			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", downloaderImplementationKey, name, "chat, none"))
+			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", downloaderImplementationKey, name, "chat, none, web"))
 		}
 	})
 

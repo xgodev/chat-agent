@@ -5,8 +5,9 @@ it one company's agent). Nothing customer-specific lives in the code or the imag
 
 ## Environment variables
 
-The bot is three programs of the same image: `chat-agent` (the HTTP door, the image's
-command), `chat-agent-pubsub` (the Pub/Sub door) and `chat-agent-indexer` (the [docs
+The bot is four programs of the same image: `chat-agent` (the HTTP door, the image's
+command), `chat-agent-pubsub` (the Pub/Sub door), `chat-agent-web` (the [web
+chat](#web-chat)) and `chat-agent-indexer` (the [docs
 indexer](#docs-search-search_docs), no chat). Each setting is an environment variable named
 after the Go package that reads it (a capital inside a name becomes `__`, so `modelDirectory`
 is `MODEL__DIRECTORY`). The `INTERNAL_PKG_` prefix is part of every name below; the table
@@ -24,8 +25,9 @@ chart does).
 | `DOMAIN_REPOSITORY_CONVERSATION_IMPLEMENTATION` | `memory` | The subjects' sessions: `gcs` or `memory` |
 | `DOMAIN_REPOSITORY_OUTBOX_IMPLEMENTATION` | `memory` | Messages waiting for a person's first DM: `gcs` or `memory` |
 | `DOMAIN_SERVICE_FILE_PUBLISHER_IMPLEMENTATION` | `none` | Images and files of the answer: `gcs` (signed links) or `none` |
-| `DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION` | `none` | The message's attachments: `chat` or `none` |
-| `DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION` | `log` | Where replies go: `chat` or `log` |
+| `DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION` | `none` | The message's attachments: `chat`, `web` or `none` |
+| `DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION` | `log` | Where replies go: `chat`, `web` or `log` |
+| `DOMAIN_REPOSITORY_WEB_IMPLEMENTATION` | `memory` | The web chat's conversations and uploads: `gcs` or `memory` |
 | `DOMAIN_SERVICE_REQUEST_VERIFIER_IMPLEMENTATION` | `anyone` | Who may call `POST /`: `chat` (Google Chat's ID token for the audience) or `anyone` |
 
 ### The bot
@@ -520,6 +522,81 @@ closed item that already covers a request) and `record` (opens an item, or adds 
   the person who asked for each one.
 
 The GitLab host is `CLIENT_LEARNING_GITLAB_URL`.
+
+## Web chat
+
+`chat-agent-web` serves the agent as a chat page of its own, for a company without Google
+Chat or as a second door next to it (`CHAT_AGENT_CHANNEL=web` is this program; the Helm chart
+runs it with `chat.mode=web`). It shares the receiver, the answerers, the token store, the
+marketplace and the MCP door with the Chat doors; only the door, the replies and the
+attachments are its own.
+
+Set these with it:
+
+| Variable | Value |
+|---|---|
+| `CHAT__AGENT__WEB_SERVER_WEB_PORT` | Port of the page, the API and the MCP door (default 8080; full name, no `INTERNAL_PKG_` prefix) |
+| `INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION` | `web` |
+| `INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION` | `web` |
+| `INTERNAL_PKG_DOMAIN_REPOSITORY_WEB_IMPLEMENTATION` | `gcs` (the bucket of `CLIENT_GOOGLE_BUCKET`) or `memory` |
+| `INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL` | `http://127.0.0.1:<that port>/mcp` |
+
+### Login
+
+Every route but the page itself, `/healthz`, `/bot.png`, `/oauth/callback`, `/webhook` and
+`/mcp/<server>` needs a login. The logins are boost's echo login methods, each off until its
+`enabled` is `true`; turn on one or more (in the chart, `chat.env` and `chat.secretEnv`). The
+person is the login's email (its subject when it has none), lower-cased: the same person as
+in Google Chat, with the same tokens.
+
+| Method | Variables (`BOOST_FACTORY_ECHO_PLUGINS_` prefix left out) | For |
+|---|---|---|
+| OpenID Connect | `OIDC_ENABLED`, `OIDC_ISSUER`, `OIDC_CLIENT__ID`, `OIDC_CLIENT__SECRET`, `OIDC_REDIRECT__URL` (`<public url>/auth/oidc/callback`), `OIDC_ALLOWED__DOMAINS` | A "Sign in with ..." button (Google, Microsoft Entra, Okta, Keycloak, ...) |
+| SAML 2.0 | `SAML_ENABLED`, `SAML_IDP__METADATA__URL`, `SAML_ENTITY__ID`, `SAML_ROOT__URL`, `SAML_CERTIFICATE`, `SAML_KEY`, `SAML_EMAIL__ATTRIBUTE`, `SAML_ALLOWED__DOMAINS` | A company IdP that speaks SAML |
+| Password | `PASSWORD_ENABLED`, `PASSWORD_USERS` or `PASSWORD_FILE` (`<email>:<hash>` lines) | A sign-in form with local users |
+| Trusted header | `HEADER_ENABLED`, `HEADER_HEADER` (default `X-Forwarded-Email`) and `HEADER_SECRET` or `HEADER_JWT__HEADER` | A login proxy in front of the bot (IAP, oauth2-proxy) |
+| JWT | `JWT_ENABLED`, `JWT_JWKS__URL`, `JWT_ISSUER`, `JWT_AUDIENCE` | Clients that send `Authorization: Bearer <jwt>` |
+| API key | `APIKEY_ENABLED`, `APIKEY_KEYS` (`<name>:<sha256 hex>`), `APIKEY_ACT__AS__HEADER` | Other systems calling the API for a person |
+
+The browser logins (OpenID Connect, SAML, password form) keep a signed session cookie:
+`BOOST_FACTORY_ECHO_PLUGINS_SESSION_KEY` (32 bytes or more, from a secret) is then required,
+and `BOOST_FACTORY_ECHO_PLUGINS_SESSION_SECURE=false` only for local tests over http. With no
+method on, every request but the public ones is refused.
+
+### What it keeps
+
+With `gcs`, under `<bucket>/<tenant>/web/`:
+
+- `conversations/<id>.json`: one conversation, its owner and its messages.
+- `users/<sha256(email)>/conversations.json`: the list of a person's conversations.
+- `uploads/<id>`: a file sent with a message, read when the question runs.
+
+Conversations stay until the person deletes them, so a bucket lifecycle rule that deletes
+old objects must leave `<tenant>/web/conversations/` and `<tenant>/web/users/` out
+(`matchesPrefix` on the other prefixes); `<tenant>/web/uploads/` may expire. Two replicas
+writing the same person's list at once may lose one change: run one replica, or accept it.
+
+### API
+
+The page is plain HTML and JavaScript; other clients use the same routes. Requests and
+answers are JSON.
+
+| Route | What |
+|---|---|
+| `GET /api/me` | `{"user": "<email>"}` |
+| `GET /api/conversations` | The person's conversations, newest first |
+| `POST /api/conversations` | `{"title"}` → a new conversation (201) |
+| `GET /api/conversations/:id/messages` | Its messages; another person's is 404 |
+| `DELETE /api/conversations/:id` | Deletes it (204) |
+| `POST /api/conversations/:id/messages`, `POST /api/messages` | `{"text", "attachments": [upload ids]}`, answers the person's message (201); without a conversation it starts one titled after the text |
+| `POST /api/uploads` | Multipart field `file`, up to 20 MiB (413 over it) → `{"id", "name", "content_type"}` |
+| `GET /api/events` | WebSocket: `{"type": "message" \| "conversation", ...}` out for each change of the person's conversations, `{"type": "send", "conversation", "text", "attachments"}` in; closed with 4401 without a login |
+| `GET /auth/methods`, `GET /auth/me`, `GET /auth/logout` | boost's browser session |
+
+The agent's answer comes as a `message` event; an answer still running carries
+`"pending": true` and is replaced by the same message id when it ends. A webhook message to
+a person's email posts into that person's newest web conversation (a person who never wrote
+on the web gets the webhook's not found).
 
 ## Token stores
 

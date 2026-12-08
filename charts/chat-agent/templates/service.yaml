@@ -1,4 +1,4 @@
-{{- if eq .Values.chat.mode "http" }}
+{{- if ne .Values.chat.mode "pubsub" }}
 apiVersion: v1
 kind: Service
 metadata:

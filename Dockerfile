@@ -13,7 +13,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/ \
-        ./cmd/chat-agent ./cmd/chat-agent-pubsub ./cmd/chat-agent-indexer ./cmd/agent-session
+        ./cmd/chat-agent ./cmd/chat-agent-pubsub ./cmd/chat-agent-web ./cmd/chat-agent-indexer ./cmd/agent-session
 
 FROM python:3.12-slim
 

@@ -9,6 +9,7 @@ Paths are under `internal/`.
 | Piece | Where | What it does |
 |---|---|---|
 | Doors | `app/chat-agent/rest/handler/event`, `app/chat-agent-pubsub/function/door` | Receive the Google Chat event (`POST /` or a Pub/Sub pull) and turn it into a request |
+| Web door | `app/chat-agent-web/rest/handler/{api,page}`, `pkg/domain/service/web/{chat,hub}` | The web chat: REST and WebSocket API over one service, the page, and the hub that pushes each change to the person's open pages. The replier and the attachment downloader of this door are `pkg/client/{message/replier,attachment/downloader}/web`; the conversations live in `pkg/datastore/web` |
 | Webhook | `pkg/domain/service/webhook` | Handles `/webhook`; everything else goes to the receiver |
 | Receiver | `pkg/domain/service/message/receiver` | Commands, credentials, subjects, attachments; acknowledges at once and answers later |
 | Answerer chain | `pkg/domain/service/question/answerer/{limited,timed,routed,chain}` | Caps questions at once (`..._CHAIN_MAX__CONCURRENT`), caps each one's time (`..._CHAIN_QUESTION__TIMEOUT`), routes to the person's AI |
@@ -17,6 +18,10 @@ Paths are under `internal/`.
 | MCP door | `pkg/domain/service/agent/mcp` | The bot's own tools (chat, docs, learning) as MCP servers on `/mcp/:server`, each call carrying a token of that question |
 | Repositories | `pkg/domain/repository` | Interfaces the domain uses: credentials, conversations, outbox |
 | Implementations | `pkg/datastore`, `pkg/client` | Token stores (Secret Manager, Vault, Kubernetes Secrets, memory), GCS, Chat API, git marketplace, GitLab, the docs embedders and the remote docs index, and the local ones (memory, log, anyone) |
+
+Each door turns what arrives into the same `entity.ChatRequest` for the receiver. A gRPC door
+would be one more handler over the web chat service (`pkg/domain/service/web/chat`), next to
+the REST and WebSocket ones; the login chain and the service stay as they are.
 
 The domain imports no cloud library: a new store (AWS Secrets Manager, for example) is a new
 implementation of the same interface, chosen by config ([adapters](configuration.md#adapters)).

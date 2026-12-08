@@ -11,13 +11,14 @@ import (
 
 	gen_chat_8c22ea5b "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/chat"
 	gen_log_b06cba39 "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/log"
+	gen_web_9fb3f92c "github.com/xgodev/chat-agent/gen/internal/pkg/client/message/replier/web"
 )
 
 // replierImplementationKey chooses the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/message/replier.Replier.
 const replierImplementationKey = "internal.pkg.domain.service.message.replier.implementation"
 
 func init() {
-	config.Add(replierImplementationKey, "log", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/message/replier.Replier: chat, log")
+	config.Add(replierImplementationKey, "log", "implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/message/replier.Replier: chat, log, web")
 }
 
 // ReplierImplementation returns the name of the implementation of
@@ -29,7 +30,7 @@ func ReplierImplementation() string {
 var replierImplementationOnce sync.Once
 
 // ReplierImplementationModule wires the implementation of github.com/xgodev/chat-agent/internal/pkg/domain/service/message/replier.Replier
-// named by internal.pkg.domain.service.message.replier.implementation (chat, log; default log) and only that one.
+// named by internal.pkg.domain.service.message.replier.implementation (chat, log, web; default log) and only that one.
 // An unknown name fails the boot. It returns an empty option after the first
 // call, so every consumer can include it.
 func ReplierImplementationModule() fx.Option {
@@ -41,8 +42,10 @@ func ReplierImplementationModule() fx.Option {
 			options = gen_chat_8c22ea5b.NewModule()
 		case "log":
 			options = gen_log_b06cba39.NewModule()
+		case "web":
+			options = gen_web_9fb3f92c.NewModule()
 		default:
-			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", replierImplementationKey, name, "chat, log"))
+			options = fx.Error(errors.NotValidf("%s: unknown implementation %q; valid: %s", replierImplementationKey, name, "chat, log, web"))
 		}
 	})
 

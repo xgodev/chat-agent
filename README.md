@@ -1,6 +1,6 @@
 # chat-agent
 
-An AI agent (Claude or Gemini) inside a company's Google Chat. People ask in plain text; the agent
+An AI agent (Claude or Gemini) inside a company's Google Chat, or in its own web chat page. People ask in plain text; the agent
 answers with the company's own skills (a marketplace of Claude Code plugins in git), using the
 asker's own AI account and the asker's own tokens. One image serves any company: what makes it one
 company's agent is a `tenant.json` and a marketplace, never code.
@@ -256,7 +256,7 @@ Every name below starts with `INTERNAL_PKG_` ([configuration](docs/configuration
 |---|---|
 | Marketplace | `DOMAIN_SERVICE_MARKETPLACE_LOADER_URL` (+ `_REF` = `main`, `_TOKEN`) |
 | Tenant file | `DOMAIN_SERVICE_TENANT_LOADER_FILE` = `/etc/chat-agent/tenant.json` in the image |
-| Events | `chat-agent` (HTTP, + `CLIENT_GOOGLE_AUDIENCE`); `chat-agent-pubsub` (+ boost's subscription settings) |
+| Events | `chat-agent` (HTTP, + `CLIENT_GOOGLE_AUDIENCE`); `chat-agent-pubsub` (+ boost's subscription settings); `chat-agent-web` (the [web chat](docs/configuration.md#web-chat), + a login) |
 | User tokens | `DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION` = `secretmanager` (+ `CLIENT_GOOGLE_TOKEN__PROJECT`); `vault` (+ `DATASTORE_CREDENTIAL_VAULT_ADDRESS`, `_TOKEN__FILE`); `kubernetes` ([token stores](docs/configuration.md#token-stores)) |
 | History, images, files | `CLIENT_GOOGLE_BUCKET` with the `gcs` [adapters](docs/configuration.md#adapters) |
 | Questions at once / time | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` = `4`, `_QUESTION__TIMEOUT` = `2m` |
@@ -267,6 +267,11 @@ Every name below starts with `INTERNAL_PKG_` ([configuration](docs/configuration
 INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_ROOT=/path/to/marketplace \
 INTERNAL_PKG_DOMAIN_SERVICE_TENANT_LOADER_FILE=/path/to/tenant.json go run ./cmd/chat-agent
 ```
+
+The web chat runs the same way on http://localhost:8080 (`go run ./cmd/chat-agent-web`
+with the same two variables, `INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION=web`,
+`INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION=web` and a login from
+[web chat](docs/configuration.md#login)).
 
 The default adapters are local: replies go to the log, tokens and subjects stay in memory, and
 without an agent program the bot echoes the question. Send an event:
@@ -291,6 +296,7 @@ curl -X POST localhost:8080/ -H "Content-Type: application/json" -d '{
 | `GET /oauth/callback` | Where the OAuth logins of the `oauth` tokens come back (HTTP mode) |
 | `GET /healthz` | `{"status": "ok"}` (also in Pub/Sub mode) |
 | `POST /mcp/:server` | The bot's MCP servers (`chat`, `docs`, `learn`) for the agent's CLI, each call with a token of its question (also in Pub/Sub mode) |
+| `GET /`, `/api/...`, `GET /api/events` | The web chat page, its API and its WebSocket (`chat-agent-web` only, behind a login: [web chat](docs/configuration.md#web-chat)) |
 
 ## Develop
 

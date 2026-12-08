@@ -36,6 +36,7 @@ func New(service *oauth.Service, command *entity.Command) *Handler {
 
 // Callback saves the login and tells the user to go back to the chat.
 // @REST(method=GET, path=/oauth/callback, app=chat-agent)
+// @REST(method=GET, path=/oauth/callback, server=web, app=chat-agent-web)
 func (h *Handler) Callback(c echo.Context) error {
 	if h.completer == nil {
 		return page(c, http.StatusNotFound, h.failed(h.texts.Say(entity.MsgOAuthOff)))

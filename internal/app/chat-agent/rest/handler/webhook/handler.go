@@ -27,6 +27,7 @@ func New(webhook sender.Sender) *Handler {
 
 // Send posts {"to": "spaces/..." or an email, "text": "..."} sent with Bearer <token>.
 // @REST(method=POST, path=/webhook, app=chat-agent)
+// @REST(method=POST, path=/webhook, server=web, app=chat-agent-web)
 func (h *Handler) Send(c echo.Context) error {
 	var raw any
 	if err := json.NewDecoder(c.Request().Body).Decode(&raw); err != nil {

@@ -9,6 +9,7 @@ import (
 
 // Healthz answers that the bot is up.
 // @REST(method=GET, path=/healthz, app=chat-agent)
+// @REST(method=GET, path=/healthz, server=web, app=chat-agent-web)
 func Healthz(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 }
