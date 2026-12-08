@@ -110,9 +110,6 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 	work.Env[session.QuestionEnv] = question.Text
 	work.Env[session.SkillsEnv] = strings.Join(skills, string(os.PathListSeparator))
 	work.Env[session.GeminiSettingsEnv] = string(settings)
-	if command.GeminiProject != "" {
-		work.Env[session.GeminiProjectEnv] = command.GeminiProject
-	}
 	model := command.Model
 	if alias, ok := cliModels[model]; ok {
 		model = alias

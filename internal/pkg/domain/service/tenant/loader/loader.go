@@ -20,7 +20,7 @@ var (
 	// fields is every field a tenant entry may hold.
 	fields = []string{
 		"models", "tools", "max_turns", "system_prompt", "credentials", "optional_credentials",
-		"instructions", "allowed_sites", "gemini_project", "dependency_marketplaces",
+		"instructions", "allowed_sites", "dependency_marketplaces",
 		"whole_marketplaces", "issues_project", "docs_path", "tokens",
 	}
 	// required are the fields every tenant entry must hold.
@@ -109,7 +109,6 @@ func parseCommand(name string, entry map[string]any) (*entity.Command, error) {
 		OptionalCredentials:    p.strings(or[any](entry["optional_credentials"], []any{})),
 		Instructions:           text(or[any](entry["instructions"], entity.DefaultInstructions)),
 		AllowedSites:           p.strings(or[any](entry["allowed_sites"], []any{})),
-		GeminiProject:          optional(entry["gemini_project"]),
 		DependencyMarketplaces: p.mapping(or[any](entry["dependency_marketplaces"], map[string]any{})),
 		WholeMarketplaces:      p.strings(or[any](entry["whole_marketplaces"], []any{})),
 		IssuesProject:          optional(entry["issues_project"]),
@@ -152,7 +151,7 @@ func parseToken(name string, value any) (entity.CredentialKind, error) {
 	if err := known(fmt.Sprintf("token %s: unknown field", name), entry, tokenFields); err != nil {
 		return entity.CredentialKind{}, err
 	}
-	if _, builtin := entity.Builtins("")[name]; builtin {
+	if _, builtin := entity.Builtins()[name]; builtin {
 		return entity.CredentialKind{}, errors.NotValidf("token %s: reserved name", name)
 	}
 	kind := entity.CredentialKind{

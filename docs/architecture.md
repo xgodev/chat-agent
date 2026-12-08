@@ -97,8 +97,9 @@ The Gemini answerer runs the Gemini CLI (version pinned in the image) with
   question's context.
 - Every skill of every plugin is linked in `.gemini/skills/` as `<plugin>-<skill>`.
 - The bot's tools reach the CLI through the same MCP door as Claude's.
-- With the tenant's `gemini_project`, `GOOGLE_CLOUD_PROJECT` is set to it (Gemini Code
-  Assist plans answer only through their project).
+- `GOOGLE_CLOUD_PROJECT` is the asking person's own project (their `gemini_project`
+  credential): Gemini Code Assist answers a company account only through a project where that
+  person may use it.
 - `/model pro` runs `gemini-2.5-pro`: the CLI's own `pro` alias picks a 3.x preview
   model that a Gemini Code Assist project answered with 404.
 - The question goes to the CLI's stdin, never on its command line.

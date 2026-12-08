@@ -101,8 +101,8 @@ func TestTokenRefresh(t *testing.T) {
 }
 
 func TestCredentialKind(t *testing.T) {
-	kinds := entity.Builtins("")
-	claude, gemini := kinds["claude"], kinds["gemini"]
+	kinds := entity.Builtins()
+	claude, gemini, project := kinds["claude"], kinds["gemini"], kinds[entity.GeminiProjectKind]
 	assert.Empty(t, claude.Problem("anything"))
 	assert.Equal(t, entity.NotAFile, gemini.Problem("x"))
 	assert.Equal(t, entity.Incomplete, gemini.Problem(`{"access_token": "a"}`))
@@ -114,11 +114,24 @@ func TestCredentialKind(t *testing.T) {
 	assert.True(t, strings.HasPrefix(guide, "*Claude token (answers use your own Claude subscription)*\n1. Install"))
 	assert.True(t, strings.HasSuffix(guide,
 		"5. Here, in a private message to me, send /token claude followed by the token, like this: `/token claude sk-ant-oat...`"))
-	assert.Contains(t, gemini.Guide(""), "Open the terminal and run: `npx -y @google/gemini-cli`")
+	unsaved := gemini.Guide("")
+	assert.Contains(t, unsaved, "with your project ID (/token gemini_project) in place of my-project-id. On Mac and Linux:"+
+		" `GOOGLE_CLOUD_PROJECT=my-project-id npx -y @google/gemini-cli`")
+	assert.Contains(t, unsaved, "`$env:GOOGLE_CLOUD_PROJECT=\"my-project-id\"; npx -y @google/gemini-cli`")
 
-	project := entity.Builtins("plan")["gemini"].Guide("")
-	assert.Contains(t, project, "`GOOGLE_CLOUD_PROJECT=plan npx -y @google/gemini-cli`")
-	assert.Contains(t, project, "`$env:GOOGLE_CLOUD_PROJECT=\"plan\"; npx -y @google/gemini-cli`")
+	saved := entity.GeminiLogin("plan").Guide("")
+	assert.Contains(t, saved, "Open the terminal and run the command below. On Mac and Linux:"+
+		" `GOOGLE_CLOUD_PROJECT=plan npx -y @google/gemini-cli`")
+	assert.Contains(t, saved, "`$env:GOOGLE_CLOUD_PROJECT=\"plan\"; npx -y @google/gemini-cli`")
+
+	assert.Equal(t, entity.GeminiProjectEnv, project.Env)
+	for _, id := range []string{"my-project-123", " acme-gemini ", "example.com:my-proj"} {
+		assert.Empty(t, project.Problem(id), id)
+	}
+	for _, id := range []string{"", "My-Project", "1project", "short", "ends-with-", "has space"} {
+		assert.Contains(t, project.Problem(id), "not a Google Cloud project ID", id)
+	}
+	assert.Contains(t, project.Guide(""), "`/token gemini_project my-project-123...`")
 
 	oauth := entity.CredentialKind{Name: "docs", Title: "Docs", OAuth: &entity.OAuthServer{}}
 	assert.Equal(t, "*Docs*\n1. Open this link (only yours, valid for 1 hour) and authorize: https://l",
@@ -126,9 +139,9 @@ func TestCredentialKind(t *testing.T) {
 }
 
 func TestCommand(t *testing.T) {
-	command := entity.Command{GeminiProject: "p", Tokens: map[string]entity.CredentialKind{"jira": {Name: "jira"}}}
+	command := entity.Command{Tokens: map[string]entity.CredentialKind{"jira": {Name: "jira"}}}
 	kinds := command.Kinds()
-	assert.Len(t, kinds, 3)
+	assert.Len(t, kinds, 4)
 	assert.Equal(t, "jira", kinds["jira"].Name)
 
 	on := command.On("gemini", "pro")

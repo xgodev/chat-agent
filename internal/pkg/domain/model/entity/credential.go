@@ -295,10 +295,24 @@ func (k CredentialKind) Guide(link string) string {
 // GeminiCLI is the command that runs the Gemini CLI.
 const GeminiCLI = "npx -y @google/gemini-cli"
 
-// Builtins returns the AI logins, claude and gemini. With geminiProject (the tenant's Gemini
-// Code Assist plan), the Gemini login command runs in that Google Cloud project, as a company
-// account logs in only through it.
-func Builtins(geminiProject string) map[string]CredentialKind {
+// GeminiProjectKind is the credential kind of the person's own Google Cloud project, the one
+// their Gemini answers run on (Gemini Code Assist answers a company account only through a
+// project where that person may use it).
+const GeminiProjectKind = "gemini_project"
+
+// GeminiProjectEnv is the env var the agent session gets the person's project in.
+const GeminiProjectEnv = "CHAT_AGENT_GEMINI_PROJECT"
+
+// ProjectPlaceholder stands for the person's project in the Gemini login command until they
+// save it.
+const ProjectPlaceholder = "my-project-id"
+
+// projectID is a Google Cloud project ID: 6 to 30 lowercase letters, digits and inner hyphens,
+// starting with a letter, maybe after a legacy domain prefix (example.com:).
+var projectID = regexp.MustCompile(`^([a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+
+// Builtins returns the AI logins, claude and gemini, and the person's Gemini project.
+func Builtins() map[string]CredentialKind {
 	claude := CredentialKind{
 		Name:  "claude",
 		Env:   "CLAUDE_CODE_OAUTH_TOKEN",
@@ -314,13 +328,34 @@ func Builtins(geminiProject string) map[string]CredentialKind {
 		Button:  "Use Claude",
 		Account: "your Claude account (it needs a Claude subscription)",
 	}
-	gemini := CredentialKind{
+	project := CredentialKind{
+		Name:  GeminiProjectKind,
+		Env:   GeminiProjectEnv,
+		Title: "Your Google Cloud project for Gemini (answers run on your own project)",
+		Steps: []string{
+			"Open https://console.cloud.google.com and, in the project picker at the top, choose the" +
+				" Google Cloud project where you use Gemini Code Assist.",
+			"Copy its project ID (the ID column, like my-project-123; not the project name).",
+			"You need the role Gemini for Google Cloud User (roles/cloudaicompanion.user) on that" +
+				" project; if Gemini answers permission denied, ask your Google Cloud admin for it.",
+		},
+		Sample: "my-project-123",
+		Check:  checkProject,
+	}
+	gemini := GeminiLogin("")
+	return map[string]CredentialKind{claude.Name: claude, gemini.Name: gemini, project.Name: project}
+}
+
+// GeminiLogin returns the gemini kind, whose login command runs in project, the person's
+// saved project (empty: ProjectPlaceholder, to replace with theirs).
+func GeminiLogin(project string) CredentialKind {
+	return CredentialKind{
 		Name:  "gemini",
 		Env:   "CHAT_AGENT_GEMINI_CREDENTIALS",
 		Title: "Gemini login (answers use your own Google account)",
 		Steps: []string{
 			"Install Node.js on your computer: https://nodejs.org",
-			geminiLogin(geminiProject),
+			geminiLogin(project),
 			"Choose Sign in with Google, sign in with your company Google account and, when it shows" +
 				" Plan: Gemini Code Assist, leave with /quit.",
 			"Copy the whole content of the login file. On Mac and Linux:" +
@@ -332,17 +367,29 @@ func Builtins(geminiProject string) map[string]CredentialKind {
 		Button:  "Use Gemini",
 		Account: "your company Google account",
 	}
-	return map[string]CredentialKind{claude.Name: claude, gemini.Name: gemini}
 }
 
+// geminiLogin is the step that runs the Gemini CLI in the person's Google Cloud project, as a
+// company account logs in only through one.
 func geminiLogin(project string) string {
+	intro := "Open the terminal and run the command below. On Mac and Linux:"
 	if project == "" {
-		return "Open the terminal and run:" + Inline(GeminiCLI)
+		project = ProjectPlaceholder
+		intro = fmt.Sprintf("Open the terminal and run the command below, with your project ID"+
+			" (/%s %s) in place of %s. On Mac and Linux:", TokenCommand, GeminiProjectKind, project)
 	}
-	return "Open the terminal and run the command below. On Mac and Linux:" +
-		Inline(fmt.Sprintf("GOOGLE_CLOUD_PROJECT=%s %s", project, GeminiCLI)) +
+	return intro + Inline(fmt.Sprintf("GOOGLE_CLOUD_PROJECT=%s %s", project, GeminiCLI)) +
 		"\nOn Windows (PowerShell):" +
 		Inline(fmt.Sprintf(`$env:GOOGLE_CLOUD_PROJECT="%s"; %s`, project, GeminiCLI))
+}
+
+// checkProject wants a Google Cloud project ID.
+func checkProject(token string) string {
+	if !projectID.MatchString(strings.TrimSpace(token)) {
+		return "this is not a Google Cloud project ID (like my-project-123: lowercase letters," +
+			" digits and hyphens)."
+	}
+	return ""
 }
 
 // checkGemini wants the oauth_creds.json the Gemini CLI writes after the login.

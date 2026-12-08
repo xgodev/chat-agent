@@ -119,7 +119,6 @@ One file, one top key: the tenant name. Example with every field:
     "optional_credentials": ["tracker", "gcp", "gitlab"],
     "instructions": ".chat-agent/instructions.md",
     "allowed_sites": ["*.acme.example"],
-    "gemini_project": "acme-gemini",
     "dependency_marketplaces": {"claude-plugins-official": "anthropics/claude-plugins-official"},
     "whole_marketplaces": [],
     "issues_project": "acme/learning",
@@ -151,7 +150,6 @@ One file, one top key: the tenant name. Example with every field:
 | `optional_credentials` | no | Kinds used when saved; the agent asks for one only when a question needs it |
 | `instructions` | no | The agent's instructions file, relative to the marketplace root (default `.chat-agent/instructions.md`) |
 | `allowed_sites` | no | Sites the browser may always open (Playwright globs; a host without scheme means `*://host/**`) |
-| `gemini_project` | no | Google Cloud project of the Gemini login; unset: each user's own |
 | `dependency_marketplaces` | no | Marketplace name → what `claude plugin marketplace add` takes (`owner/repo` on GitHub) |
 | `whole_marketplaces` | no | Of those, the ones whose every plugin is installed |
 | `issues_project` | no | GitLab project (`group/project`) of the learning queue |
@@ -177,7 +175,8 @@ the agent in the environment variable `env`.
 | `check` | What a pasted value must look like; otherwise the bot does not save it and says why, below |
 | `refresh` | The value is a login the bot keeps and renews with its refresh token, below. Not with `oauth` |
 
-`claude` and `gemini` are built in: they are the AI logins (see [usage](usage.md)).
+`claude`, `gemini` and `gemini_project` are built in: the AI logins and the person's own Google
+Cloud project that Gemini answers run on (see [usage](usage.md)).
 
 Variables the agent session gives meaning to:
 
