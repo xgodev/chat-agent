@@ -140,10 +140,9 @@ func TestStoreFailures(t *testing.T) {
 	require.NoError(t, os.Mkdir(x.store.path, 0o755))
 	assert.Error(t, x.Update(ctx, root))
 
-	readOnly := t.TempDir()
-	require.NoError(t, os.Chmod(readOnly, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(readOnly, 0o755) })
-	assert.Error(t, New(&fakeEmbedder{name: "m"}, filepath.Join(readOnly, "sub"), "docs", 2).Update(ctx, root))
+	dangling := filepath.Join(t.TempDir(), "sub")
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), dangling))
+	assert.Error(t, New(&fakeEmbedder{name: "m"}, dangling, "docs", 2).Update(ctx, root))
 }
 
 func TestStoreCut(t *testing.T) {

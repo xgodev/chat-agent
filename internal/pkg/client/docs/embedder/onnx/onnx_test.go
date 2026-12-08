@@ -153,10 +153,9 @@ func TestFetchErrors(t *testing.T) {
 	locked := t.TempDir()
 	sealer := &hub{tokenizer: h.tokenizer, before: func(_ http.ResponseWriter, name string) bool {
 		if name == Files[len(Files)-1] {
-			require.NoError(t, os.Chmod(locked, 0o555))
+			require.NoError(t, os.Mkdir(filepath.Join(locked, ".ready"), 0o755))
 		}
 		return true
 	}}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 	assert.ErrorContains(t, fetch(locked, sealer, ""), "docs model")
 }
