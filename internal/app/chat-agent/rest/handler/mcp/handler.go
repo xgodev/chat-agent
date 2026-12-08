@@ -23,6 +23,7 @@ func New(door *mcp.Door) *Handler {
 
 // Serve answers one MCP message sent with Bearer <the question's token>.
 // @REST(method=POST, path=/mcp/:server, app=chat-agent)
+// @REST(method=POST, path=/mcp/:server, server=web, app=chat-agent-web)
 func (h *Handler) Serve(c echo.Context) error {
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {

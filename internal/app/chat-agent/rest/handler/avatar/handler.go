@@ -42,6 +42,7 @@ func New(o *Options) (*Handler, error) {
 
 // Avatar answers the avatar image.
 // @REST(method=GET, path=/bot.png, app=chat-agent)
+// @REST(method=GET, path=/bot.png, server=web, app=chat-agent-web)
 func (h *Handler) Avatar(c echo.Context) error {
 	return c.Blob(http.StatusOK, h.contentType, h.image)
 }

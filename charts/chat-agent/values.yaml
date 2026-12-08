@@ -52,13 +52,17 @@ adapters:
   replier: chat
   # Who may call the HTTP door: chat (Google Chat's ID token) or anyone.
   verifier: chat
+  # The web chat's conversations and uploads (web mode): gcs or memory.
+  web: gcs
 
 chat:
   replicas: 1
-  # http (Google Chat calls the pod) or pubsub (the pod pulls a subscription: set
+  # http (Google Chat calls the pod), pubsub (the pod pulls a subscription: set
   # BOOST_BOOTSTRAP_FUNCTION_ADAPTER_PUBSUB_SUBSCRIPTIONS and
-  # BOOST_FACTORY_GCP_PUBSUB_API__OPTIONS_PROJECT__ID in env). Both serve /healthz and the
-  # agent's MCP servers on port, inside the pod; only http gets a Service.
+  # BOOST_FACTORY_GCP_PUBSUB_API__OPTIONS_PROJECT__ID in env) or web (the web chat page: its
+  # replies and attachments are always web; set a login in env and secretEnv, see
+  # docs/configuration.md#web-chat). All serve /healthz and the agent's MCP servers on port,
+  # inside the pod; http and web get a Service.
   mode: http
   port: 8080
   # Extra variables: NAME: value.

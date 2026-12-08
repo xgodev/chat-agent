@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<link rel="icon" href="/bot.png">
+<link rel="stylesheet" href="/static/web/style.css">
+<script src="/static/web/app.js" defer></script>
+</head>
+<body>
+<section id="login" hidden>
+  <div class="card">
+    <img src="/bot.png" alt="" class="logo">
+    <h1>Sign in</h1>
+    <div id="methods"></div>
+    <form id="password" hidden>
+      <input name="email" type="email" placeholder="Email" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <p id="login-error" class="error" hidden></p>
+  </div>
+</section>
+<section id="app" hidden>
+  <aside id="sidebar">
+    <button id="new" type="button">+ New conversation</button>
+    <ul id="conversations"></ul>
+    <footer>
+      <span id="who"></span>
+      <a href="/auth/logout" id="logout">Sign out</a>
+    </footer>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" type="button" aria-label="Conversations">&#9776;</button>
+      <h2 id="title">New conversation</h2>
+      <button id="delete" type="button" aria-label="Delete conversation" hidden>&#128465;</button>
+      <span id="status" class="status"></span>
+    </header>
+    <div id="messages" aria-live="polite"></div>
+    <form id="composer">
+      <div id="files"></div>
+      <div class="row">
+        <label class="attach" aria-label="Attach a file">&#128206;<input id="file" type="file" multiple hidden></label>
+        <textarea id="text" rows="1" placeholder="Message" autofocus></textarea>
+        <button type="submit" id="send" aria-label="Send">&#10148;</button>
+      </div>
+    </form>
+  </main>
+</section>
+</body>
+</html>

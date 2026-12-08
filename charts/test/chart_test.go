@@ -332,7 +332,7 @@ func TestPubSubModeHasNoService(t *testing.T) {
 
 func TestAnUnknownModeRefusesToRender(t *testing.T) {
 	_, err := tryRender(`chat.mode="indexer"`)
-	if err == nil || !strings.Contains(err.Error(), "http or pubsub") {
+	if err == nil || !strings.Contains(err.Error(), "http, pubsub or web") {
 		t.Errorf("want an error naming the modes, got %v", err)
 	}
 }
@@ -352,4 +352,29 @@ func TestProbesHitHealthz(t *testing.T) {
 		same(t, at(c, "readinessProbe"), `{"httpGet":{"path":"/healthz","port":"http"}}`)
 		same(t, at(c, "livenessProbe"), `{"httpGet":{"path":"/healthz","port":"http"}}`)
 	}
+}
+
+func TestWebModeRunsTheWebAppWithAServiceAndWebAdapters(t *testing.T) {
+	docs := render(t, `chat.mode="web"`, `chat.port=9000`, `adapters.web="memory"`)
+	if !kinds(docs)["Service/acme-chat-agent"] {
+		t.Error("no Service in web mode: browsers reach the page through it")
+	}
+	d := find(t, docs, "Deployment", "acme-chat-agent")
+	same(t, at(container(d), "args"), `["/usr/local/bin/chat-agent-web"]`)
+	e := env(d)
+	same(t, e["CHAT__AGENT__WEB_SERVER_WEB_PORT"], `"9000"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_REPOSITORY_WEB_IMPLEMENTATION"], `"memory"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION"], `"web"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION"], `"web"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL"], `"http://127.0.0.1:9000/mcp"`)
+}
+
+func TestOnlyWebModeGetsTheWebSettings(t *testing.T) {
+	e := env(find(t, render(t), "Deployment", "acme-chat-agent"))
+	for _, key := range []string{"CHAT__AGENT__WEB_SERVER_WEB_PORT", "INTERNAL_PKG_DOMAIN_REPOSITORY_WEB_IMPLEMENTATION"} {
+		if _, ok := e[key]; ok {
+			t.Errorf("%s outside web mode", key)
+		}
+	}
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION"], `"chat"`)
 }
