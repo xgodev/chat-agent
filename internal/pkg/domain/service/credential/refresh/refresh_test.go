@@ -58,7 +58,7 @@ func (f fixture) put(t *testing.T, login map[string]any) {
 }
 
 func (f fixture) saved(t *testing.T) map[string]any {
-	raw, err := f.inner.Repository.Get(f.ctx, "ana", "app")
+	raw, err := f.inner.Get(f.ctx, "ana", "app")
 	require.NoError(t, err)
 	var login map[string]any
 	require.NoError(t, json.Unmarshal([]byte(raw), &login))

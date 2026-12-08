@@ -17,7 +17,6 @@ import (
 
 	"github.com/xgodev/chat-agent/internal/pkg/client/question/answerer/agent"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
-	"github.com/xgodev/chat-agent/internal/pkg/domain/service/marketplace/installer"
 )
 
 // origin returns the URL of a marketplace repository with one plugin.
@@ -110,7 +109,7 @@ func TestKeepFreshLogsFailures(t *testing.T) {
 
 func TestCLI(t *testing.T) {
 	t.Cleanup(func() { run = agent.Run })
-	var claude installer.CLI = cli("agent-session")
+	claude := cli("agent-session")
 	ctx := context.Background()
 	run = func(context.Context, string, []string, map[string]string, func(string)) (int, string, error) {
 		return 0, "", context.DeadlineExceeded
