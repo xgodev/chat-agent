@@ -21,7 +21,7 @@ var (
 	fields = []string{
 		"models", "tools", "max_turns", "system_prompt", "credentials", "optional_credentials",
 		"instructions", "allowed_sites", "dependency_marketplaces",
-		"whole_marketplaces", "issues_project", "docs_path", "tokens",
+		"whole_marketplaces", "issues_project", "docs_path", "tokens", "messages",
 	}
 	// required are the fields every tenant entry must hold.
 	required = []string{"models", "tools", "max_turns", "system_prompt", "credentials"}
@@ -114,10 +114,15 @@ func parseCommand(name string, entry map[string]any) (*entity.Command, error) {
 		IssuesProject:          optional(entry["issues_project"]),
 		DocsPath:               optional(entry["docs_path"]),
 	}
+	messages := p.mapping(or[any](entry["messages"], map[string]any{}))
 	if p.err != nil {
 		return nil, p.err
 	}
-	tokens, err := parseTokens(or[any](entry["tokens"], map[string]any{}))
+	if err := entity.CheckTexts(messages); err != nil {
+		return nil, errors.NewNotValid(err, "messages")
+	}
+	command.Texts = messages
+	tokens, err := parseTokens(or[any](entry["tokens"], map[string]any{}), command.Texts)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +130,7 @@ func parseCommand(name string, entry map[string]any) (*entity.Command, error) {
 	return command, nil
 }
 
-func parseTokens(value any) (map[string]entity.CredentialKind, error) {
+func parseTokens(value any, texts entity.Texts) (map[string]entity.CredentialKind, error) {
 	p := &parser{}
 	entries := p.object(value)
 	if p.err != nil {
@@ -133,7 +138,7 @@ func parseTokens(value any) (map[string]entity.CredentialKind, error) {
 	}
 	tokens := make(map[string]entity.CredentialKind, len(entries))
 	for name, entry := range entries {
-		kind, err := parseToken(name, entry)
+		kind, err := parseToken(name, entry, texts)
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +147,7 @@ func parseTokens(value any) (map[string]entity.CredentialKind, error) {
 	return tokens, nil
 }
 
-func parseToken(name string, value any) (entity.CredentialKind, error) {
+func parseToken(name string, value any, texts entity.Texts) (entity.CredentialKind, error) {
 	p := &parser{}
 	entry := p.object(value)
 	if p.err != nil {
@@ -151,16 +156,17 @@ func parseToken(name string, value any) (entity.CredentialKind, error) {
 	if err := known(fmt.Sprintf("token %s: unknown field", name), entry, tokenFields); err != nil {
 		return entity.CredentialKind{}, err
 	}
-	if _, builtin := entity.Builtins()[name]; builtin {
+	if _, builtin := entity.Builtins(nil)[name]; builtin {
 		return entity.CredentialKind{}, errors.NotValidf("token %s: reserved name", name)
 	}
 	kind := entity.CredentialKind{
 		Name:     name,
-		Title:    text(or[any](entry["title"], "Token "+name)),
+		Title:    text(or[any](entry["title"], texts.Say(entity.MsgTokenTitle, "kind", name))),
 		Steps:    p.strings(or[any](entry["steps"], []any{})),
 		Sample:   text(or[any](entry["sample"], "")),
 		Use:      text(or[any](entry["use"], "")),
 		EmailEnv: text(or[any](entry["email_env"], "")),
+		Texts:    texts,
 	}
 	if oauth, ok := entry["oauth"]; ok {
 		kind.OAuth = p.oauth(name, oauth)
@@ -169,6 +175,7 @@ func parseToken(name string, value any) (entity.CredentialKind, error) {
 		kind.Refresh = p.refresh(name, refresh)
 	}
 	check := p.check(name, or[any](entry["check"], map[string]any{}))
+	check.Texts = texts
 	if p.err != nil {
 		return entity.CredentialKind{}, p.err
 	}
@@ -200,7 +207,7 @@ func tokenEnv(name string, env any, oauth *entity.OAuthServer) (string, error) {
 func checker(name string, check entity.TokenCheck, refresh *entity.TokenRefresh) func(string) string {
 	return func(token string) string {
 		if refresh != nil && refresh.Parse(token) == nil {
-			return or(check.Message, fmt.Sprintf("this is not a %s login: paste what the steps copy.", name))
+			return or(check.Message, check.Texts.Say(entity.MsgNotALogin, "kind", name))
 		}
 		return check.Problem(token)
 	}

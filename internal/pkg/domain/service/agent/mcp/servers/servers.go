@@ -2,6 +2,7 @@
 package servers
 
 import (
+	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp/chat"
 	docsserver "github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp/docs"
@@ -21,10 +22,10 @@ type Options struct {
 // learning queue, docs when there is an index.
 // @Provide(index=0)
 func Provide(o *Options, webhook sender.Sender, queue *learning.Learning,
-	index docs.Searcher) *mcp.Door {
+	index docs.Searcher, command *entity.Command) *mcp.Door {
 	servers := []mcp.Server{chat.Server(webhook)}
 	if queue != nil && queue.Queue != nil {
-		servers = append(servers, learn.Server(queue.Queue, webhook, queue.Notify))
+		servers = append(servers, learn.Server(queue.Queue, webhook, queue.Notify, command.Texts))
 	}
 	if index != nil {
 		servers = append(servers, docsserver.Server(index))

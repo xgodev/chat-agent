@@ -8,6 +8,7 @@ import (
 	"go.uber.org/fx"
 
 	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
+	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	src_oauth_7b7892d3 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/oauth"
 )
 
@@ -22,6 +23,7 @@ func NewModule() fx.Option {
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/oauth.New",
 			gen_oauth_e1331514.ProvideModule(),
+			gen_loader_c73ad2a9.NewModule(),
 			fx.Provide(src_oauth_7b7892d3.New),
 		)
 	})

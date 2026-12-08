@@ -11,11 +11,6 @@ import (
 // TokenCommand is the slash command that saves a user's token.
 const TokenCommand = "token"
 
-// Inline returns line between backticks, right after the text that introduces it.
-func Inline(line string) string {
-	return " `" + line + "`"
-}
-
 // OAuthServer is a remote MCP server each person logs into with OAuth 2.1, from the chat.
 //
 // The bot registers itself as a public client (Register, no secret), sends the person to
@@ -39,12 +34,6 @@ type OAuthServer struct {
 	Params map[string]string
 }
 
-// NotAFile is the problem of a pasted value that is not a JSON file.
-const NotAFile = "this is not the content of the file (it must start with { and end with })."
-
-// Incomplete is the problem of a pasted JSON file that misses a field.
-const Incomplete = "the file came incomplete: copy all of it."
-
 // TokenCheck is what a pasted token must look like.
 //
 // Equals (field: value) and Required (non-empty fields) make the token a JSON object; Pattern
@@ -59,6 +48,8 @@ type TokenCheck struct {
 	Pattern *regexp.Regexp
 	// Message replaces every problem, empty to keep each one's own.
 	Message string
+	// Texts are the tenant's texts of the problems.
+	Texts Texts
 }
 
 // Problem returns why token is not usable, empty when it is.
@@ -72,27 +63,27 @@ func (c TokenCheck) Problem(token string) string {
 
 func (c TokenCheck) problem(token string) string {
 	if c.Pattern != nil && !c.Pattern.MatchString(strings.TrimSpace(token)) {
-		return "this does not look like the token the steps make."
+		return c.Texts.Say(MsgWrongToken)
 	}
 	if len(c.Required) == 0 && len(c.Equals) == 0 {
 		return ""
 	}
 	var data any
 	if json.Unmarshal([]byte(token), &data) != nil {
-		return NotAFile
+		return c.Texts.Say(MsgNotAFile)
 	}
 	object, ok := data.(map[string]any)
 	if !ok {
-		return "this is not the file the steps make."
+		return c.Texts.Say(MsgWrongFile)
 	}
 	for key, value := range c.Equals {
 		if text, ok := object[key].(string); !ok || text != value {
-			return "this is not the file the steps make."
+			return c.Texts.Say(MsgWrongFile)
 		}
 	}
 	for _, key := range c.Required {
 		if !truthy(object[key]) {
-			return Incomplete
+			return c.Texts.Say(MsgIncomplete)
 		}
 	}
 	return ""
@@ -260,6 +251,8 @@ type CredentialKind struct {
 	OAuth *OAuthServer
 	// Refresh renews a pasted login, nil when it is kept as pasted.
 	Refresh *TokenRefresh
+	// Texts are the tenant's texts the guide is written in.
+	Texts Texts
 }
 
 // Problem returns why a pasted token is not usable, empty when it is.
@@ -272,17 +265,15 @@ func (k CredentialKind) Problem(token string) string {
 
 // LoginGuide is the step of a kind made by login: which account to enter with.
 func (k CredentialKind) LoginGuide() string {
-	return fmt.Sprintf("*%s*: sign in with %s.", k.Button, k.Account)
+	return k.Texts.Say(MsgLoginGuide, "button", k.Button, "account", k.Account)
 }
 
 // Guide returns the numbered steps to make the token, ending with the /token message to send.
 // An oauth kind ends with link instead, the authorization made for the user.
 func (k CredentialKind) Guide(link string) string {
-	last := fmt.Sprintf("Here, in a private message to me, send /%s %s followed by the token,"+
-		" like this:", TokenCommand, k.Name) +
-		Inline(fmt.Sprintf("/%s %s %s...", TokenCommand, k.Name, k.Sample))
+	last := k.Texts.Say(MsgTokenLastStep, "kind", k.Name, "sample", k.Sample)
 	if k.OAuth != nil {
-		last = "Open this link (only yours, valid for 1 hour) and authorize: " + link
+		last = k.Texts.Say(MsgOAuthLastStep, "link", link)
 	}
 	steps := append(append([]string{}, k.Steps...), last)
 	lines := make([]string, len(steps))
@@ -291,9 +282,6 @@ func (k CredentialKind) Guide(link string) string {
 	}
 	return fmt.Sprintf("*%s*\n%s", k.Title, strings.Join(lines, "\n"))
 }
-
-// GeminiCLI is the command that runs the Gemini CLI.
-const GeminiCLI = "npx -y @google/gemini-cli"
 
 // GeminiProjectKind is the credential kind of the person's own Google Cloud project, the one
 // their Gemini answers run on (Gemini Code Assist answers a company account only through a
@@ -311,96 +299,70 @@ const ProjectPlaceholder = "my-project-id"
 // starting with a letter, maybe after a legacy domain prefix (example.com:).
 var projectID = regexp.MustCompile(`^([a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
-// Builtins returns the AI logins, claude and gemini, and the person's Gemini project.
-func Builtins() map[string]CredentialKind {
+// Builtins returns the AI logins, claude and gemini, and the person's Gemini project, in t.
+func Builtins(t Texts) map[string]CredentialKind {
 	claude := CredentialKind{
 		Name:  "claude",
 		Env:   "CLAUDE_CODE_OAUTH_TOKEN",
-		Title: "Claude token (answers use your own Claude subscription)",
+		Title: t.Say(MsgClaudeTitle),
 		Steps: []string{
-			"Install Claude Code on your computer (Windows, Mac or Linux): https://claude.com/claude-code",
-			"Open the terminal (on Windows, PowerShell; on Mac, the Terminal app) and run:" +
-				Inline("claude setup-token"),
-			"The browser opens: sign in with your Claude account and authorize.",
-			"Back in the terminal, copy the token it shows (it starts with sk-ant-oat and lasts 1 year).",
+			t.Say(MsgClaudeStep1), t.Say(MsgClaudeStep2), t.Say(MsgClaudeStep3), t.Say(MsgClaudeStep4),
 		},
 		Sample:  "sk-ant-oat",
-		Button:  "Use Claude",
-		Account: "your Claude account (it needs a Claude subscription)",
+		Button:  t.Say(MsgClaudeButton),
+		Account: t.Say(MsgClaudeAccount),
+		Texts:   t,
 	}
 	project := CredentialKind{
-		Name:  GeminiProjectKind,
-		Env:   GeminiProjectEnv,
-		Title: "Your Google Cloud project for Gemini (answers run on your own project)",
-		Steps: []string{
-			"Open https://console.cloud.google.com and, in the project picker at the top, choose the" +
-				" Google Cloud project where you use Gemini Code Assist.",
-			"Copy its project ID (the ID column, like my-project-123; not the project name).",
-			"You need the role Gemini for Google Cloud User (roles/cloudaicompanion.user) on that" +
-				" project; if Gemini answers permission denied, ask your Google Cloud admin for it.",
-		},
+		Name:   GeminiProjectKind,
+		Env:    GeminiProjectEnv,
+		Title:  t.Say(MsgProjectTitle),
+		Steps:  []string{t.Say(MsgProjectStep1), t.Say(MsgProjectStep2), t.Say(MsgProjectStep3)},
 		Sample: "my-project-123",
-		Check:  checkProject,
+		Check:  func(token string) string { return checkProject(t, token) },
+		Texts:  t,
 	}
-	gemini := GeminiLogin("")
+	gemini := GeminiLogin(t, "")
 	return map[string]CredentialKind{claude.Name: claude, gemini.Name: gemini, project.Name: project}
 }
 
-// GeminiLogin returns the gemini kind, whose login command runs in project, the person's
+// GeminiLogin returns the gemini kind in t, whose login command runs in project, the person's
 // saved project (empty: ProjectPlaceholder, to replace with theirs).
-func GeminiLogin(project string) CredentialKind {
-	return CredentialKind{
-		Name:  "gemini",
-		Env:   "CHAT_AGENT_GEMINI_CREDENTIALS",
-		Title: "Gemini login (answers use your own Google account)",
-		Steps: []string{
-			"Install Node.js on your computer: https://nodejs.org",
-			geminiLogin(project),
-			"Choose Sign in with Google, sign in with your company Google account and, when it shows" +
-				" Plan: Gemini Code Assist, leave with /quit.",
-			"Copy the whole content of the login file. On Mac and Linux:" +
-				Inline("cat ~/.gemini/oauth_creds.json") + "\nOn Windows (PowerShell):" +
-				Inline(`Get-Content $env:USERPROFILE\.gemini\oauth_creds.json`),
-		},
-		Sample:  "{",
-		Check:   checkGemini,
-		Button:  "Use Gemini",
-		Account: "your company Google account",
-	}
-}
-
-// geminiLogin is the step that runs the Gemini CLI in the person's Google Cloud project, as a
-// company account logs in only through one.
-func geminiLogin(project string) string {
-	intro := "Open the terminal and run the command below. On Mac and Linux:"
+func GeminiLogin(t Texts, project string) CredentialKind {
+	login := t.Say(MsgGeminiStep2, "project", project)
 	if project == "" {
-		project = ProjectPlaceholder
-		intro = fmt.Sprintf("Open the terminal and run the command below, with your project ID"+
-			" (/%s %s) in place of %s. On Mac and Linux:", TokenCommand, GeminiProjectKind, project)
+		login = t.Say(MsgGeminiStep2NoProject, "project", ProjectPlaceholder)
 	}
-	return intro + Inline(fmt.Sprintf("GOOGLE_CLOUD_PROJECT=%s %s", project, GeminiCLI)) +
-		"\nOn Windows (PowerShell):" +
-		Inline(fmt.Sprintf(`$env:GOOGLE_CLOUD_PROJECT="%s"; %s`, project, GeminiCLI))
+	return CredentialKind{
+		Name:    "gemini",
+		Env:     "CHAT_AGENT_GEMINI_CREDENTIALS",
+		Title:   t.Say(MsgGeminiTitle),
+		Steps:   []string{t.Say(MsgGeminiStep1), login, t.Say(MsgGeminiStep3), t.Say(MsgGeminiStep4)},
+		Sample:  "{",
+		Check:   func(token string) string { return checkGemini(t, token) },
+		Button:  t.Say(MsgGeminiButton),
+		Account: t.Say(MsgGeminiAccount),
+		Texts:   t,
+	}
 }
 
 // checkProject wants a Google Cloud project ID.
-func checkProject(token string) string {
+func checkProject(t Texts, token string) string {
 	if !projectID.MatchString(strings.TrimSpace(token)) {
-		return "this is not a Google Cloud project ID (like my-project-123: lowercase letters," +
-			" digits and hyphens)."
+		return t.Say(MsgProjectInvalid)
 	}
 	return ""
 }
 
 // checkGemini wants the oauth_creds.json the Gemini CLI writes after the login.
-func checkGemini(token string) string {
+func checkGemini(t Texts, token string) string {
 	var data any
 	if json.Unmarshal([]byte(token), &data) != nil {
-		return NotAFile
+		return t.Say(MsgNotAFile)
 	}
 	object, _ := data.(map[string]any)
 	if !truthy(object["refresh_token"]) {
-		return Incomplete
+		return t.Say(MsgIncomplete)
 	}
 	return ""
 }

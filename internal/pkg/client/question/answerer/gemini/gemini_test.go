@@ -146,21 +146,21 @@ func TestAskFailures(t *testing.T) {
 }
 
 func TestFailure(t *testing.T) {
-	reason, tail := failure("pro", 1, "x\nModelNotFoundError: gone\n", "")
+	reason, tail := failure(nil, "pro", 1, "x\nModelNotFoundError: gone\n", "")
 	assert.Equal(t, "the model pro is not available in Gemini. Switch it with /model (e.g. /model flash).", reason)
 	assert.Equal(t, "x | ModelNotFoundError: gone", tail)
 
-	reason, _ = failure("pro", 1, "", "quota")
+	reason, _ = failure(nil, "pro", 1, "", "quota")
 	assert.Equal(t, "Gemini failed: quota", reason)
 
 	stderr := "Error: login expired\n    at run (cli.js:1)\n{\n  code: 401\n}\nFatal Python error: Aborted\nlater line\n"
-	reason, _ = failure("pro", 1, stderr, "")
+	reason, _ = failure(nil, "pro", 1, stderr, "")
 	assert.Equal(t, "Error: login expired", reason)
 
-	reason, _ = failure("pro", 9, "Thread 0x0001 (most recent call first):\nanything\n", "")
+	reason, _ = failure(nil, "pro", 9, "Thread 0x0001 (most recent call first):\nanything\n", "")
 	assert.Equal(t, "Gemini exited with error 9", reason)
 
-	_, tail = failure("pro", 1, strings.Repeat("line\n", 30)+"last\n", "")
+	_, tail = failure(nil, "pro", 1, strings.Repeat("line\n", 30)+"last\n", "")
 	assert.Equal(t, 20, len(strings.Split(tail, " | ")))
 	assert.True(t, strings.HasSuffix(tail, "last"))
 }

@@ -122,7 +122,7 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 			args = append(args, "--resume="+question.Session.ID)
 		}
 	}
-	text, id, err := s.run(ctx, command.Model, args, work.Env)
+	text, id, err := s.run(ctx, command, args, work.Env)
 	if err != nil {
 		return entity.Answer{}, err
 	}
@@ -141,7 +141,8 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 // session id it reported. Each tool is logged as it starts and ends, with the seconds since the
 // start, so a question that runs past the limit still shows where its time went; never the
 // parameters nor the output, which may hold the question.
-func (s *service) run(ctx context.Context, model string, args []string, env map[string]string) (string, string, error) {
+func (s *service) run(ctx context.Context, command entity.Command, args []string, env map[string]string) (string, string, error) {
+	model := command.Model
 	logger := log.FromContext(ctx)
 	started := time.Now()
 	var said []string
@@ -183,7 +184,7 @@ func (s *service) run(ctx context.Context, model string, args []string, env map[
 		if last != nil && last.Error != nil {
 			reported = last.Error.Message
 		}
-		reason, tail := failure(model, code, stderr, reported)
+		reason, tail := failure(command.Texts, model, code, stderr, reported)
 		logger.Warnf("failure ia=gemini model=%s code=%d stderr=%s", model, code, tail)
 		return "", "", errors.NewInternal(nil, reason)
 	}

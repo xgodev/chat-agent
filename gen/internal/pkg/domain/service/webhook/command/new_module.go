@@ -8,6 +8,7 @@ import (
 	"go.uber.org/fx"
 
 	gen_receiver_c3bdff5d "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/message/receiver"
+	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	gen_local_3656be82 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/webhook/sender/local"
 	src_command_166853a9 "github.com/xgodev/chat-agent/internal/pkg/domain/service/webhook/command"
 )
@@ -23,6 +24,7 @@ func NewModule() fx.Option {
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/webhook/command.New",
 			gen_receiver_c3bdff5d.ProvideModule(),
+			gen_loader_c73ad2a9.NewModule(),
 			OptionsModule(),
 			gen_local_3656be82.NewModule(),
 			fx.Provide(fx.Annotate(src_command_166853a9.New, fx.ParamTags(`name:"bot"`))),

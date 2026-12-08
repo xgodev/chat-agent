@@ -30,12 +30,12 @@ func (s *fakeSender) Forward(_ context.Context, requester, to, text string) (str
 func (*fakeSender) RememberDM(context.Context, string, string) {}
 
 func call(q *queue.Fake, s *fakeSender, tool int, args map[string]any) mcp.Result {
-	server := Server(q, s, []string{"lead@x.com", "dev@x.com"})
+	server := Server(q, s, []string{"lead@x.com", "dev@x.com"}, nil)
 	return server.Tools[tool].Call(context.Background(), "ana@x.com", args)
 }
 
 func TestSearch(t *testing.T) {
-	assert.Equal(t, Name, Server(nil, nil, nil).Name)
+	assert.Equal(t, Name, Server(nil, nil, nil, nil).Name)
 	q := &queue.Fake{Found: []queue.Item{{IID: 3, State: "closed", Title: "PDF"}}}
 	assert.Equal(t, mcp.Result{Text: `[{"iid":3,"state":"closed","title":"PDF"}]`},
 		call(q, nil, 0, map[string]any{"terms": "pdf"}))

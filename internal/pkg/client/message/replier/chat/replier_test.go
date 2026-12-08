@@ -16,11 +16,11 @@ import (
 
 func TestNew(t *testing.T) {
 	googletest.Credentials(t, false)
-	r, err := New(&google.Options{})
+	r, err := New(&google.Options{}, &entity.Command{})
 	require.NoError(t, err)
 	assert.Equal(t, API, r.(*service).base)
 	googletest.Credentials(t, true)
-	_, err = New(&google.Options{ChatServiceAccount: "chat@p.iam.gserviceaccount.com"})
+	_, err = New(&google.Options{ChatServiceAccount: "chat@p.iam.gserviceaccount.com"}, &entity.Command{})
 	assert.Error(t, err)
 }
 

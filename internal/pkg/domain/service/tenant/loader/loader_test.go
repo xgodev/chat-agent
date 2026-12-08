@@ -207,6 +207,12 @@ func TestParseInvalid(t *testing.T) {
 		"oauth list":      {string(tenant(t, token(map[string]any{"oauth": []any{}}))), "expected an object, got list"},
 		"oauth field":     {string(tenant(t, token(map[string]any{"oauth": map[string]any{"x": 1}}))), "token jira: unknown oauth field: x"},
 		"oauth missing":   {string(tenant(t, token(map[string]any{"oauth": map[string]any{"mcp_url": "m"}}))), "token jira: oauth needs authorize, token, register"},
+		"messages list":   {string(tenant(t, with(map[string]any{"messages": []any{}}))), "expected an object, got list"},
+		"unknown message": {string(tenant(t, with(map[string]any{"messages": map[string]any{"hello": "x"}}))), "unknown message: hello"},
+		"missing placeholder": {string(tenant(t, with(map[string]any{"messages": map[string]any{"synced": "ok"}}))),
+			"message synced: placeholders none, want {commit}"},
+		"extra placeholder": {string(tenant(t, with(map[string]any{"messages": map[string]any{"usage": "{x}"}}))),
+			"message usage: placeholders {x}, want none"},
 		"oauth refresh": {string(tenant(t, token(map[string]any{
 			"oauth":   map[string]any{"mcp_url": "m", "authorize": "a", "token": "t", "register": "r"},
 			"refresh": map[string]any{"url": "u", "body": map[string]any{}},
@@ -233,4 +239,22 @@ func TestNew(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsNotValid(err))
 	assert.True(t, strings.HasPrefix(err.Error(), "tenant file"), err.Error())
+}
+
+func TestParseMessages(t *testing.T) {
+	entry := with(map[string]any{
+		"messages": map[string]any{"synced": "Pronto: {commit}", "token_title": "Chave {kind}", "not_a_login": "{kind}?"},
+		"tokens":   map[string]any{"jira": map[string]any{"env": "J"}},
+	})
+	command, err := Parse(tenant(t, entry))
+	require.NoError(t, err)
+	assert.Equal(t, "Pronto: abc", command.Texts.Say(entity.MsgSynced, "commit", "abc"))
+	assert.Equal(t, entity.Texts(nil).Say(entity.MsgUsage), command.Texts.Say(entity.MsgUsage))
+	jira := command.Kinds()["jira"]
+	assert.Equal(t, "Chave jira", jira.Title)
+	assert.Equal(t, "Chave jira", jira.Texts.Say(entity.MsgTokenTitle, "kind", "jira"))
+
+	command, err = Parse(tenant(t, base()))
+	require.NoError(t, err)
+	assert.Empty(t, command.Texts)
 }

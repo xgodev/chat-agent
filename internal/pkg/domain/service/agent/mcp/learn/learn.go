@@ -10,6 +10,7 @@ import (
 
 	"github.com/xgodev/boost/wrapper/log"
 
+	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/learning/queue"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/webhook/sender"
@@ -24,14 +25,11 @@ const (
 	Recorded = "Recorded in the queue."
 	// Missing is the reply of record without a title or an iid.
 	Missing = "missing title (or iid)"
-	// Opened is the notice of a new item to the people who look after the queue (%s: link,
-	// title).
-	Opened = "New request in the learning queue: <%s|%s>"
 )
 
 // Server returns the learn server on items; each new item is told, signed with who asked, to
 // every email of notify through webhook.
-func Server(items queue.Queue, webhook sender.Sender, notify []string) mcp.Server {
+func Server(items queue.Queue, webhook sender.Sender, notify []string, texts entity.Texts) mcp.Server {
 	return mcp.Server{Name: Name, Tools: []mcp.Tool{{
 		Name:        "search",
 		Description: "Searches the learning queue (open and closed) for an item that already covers the request.",
@@ -63,13 +61,13 @@ func Server(items queue.Queue, webhook sender.Sender, notify []string) mcp.Serve
 			"required": []string{"description"},
 		},
 		Call: func(ctx context.Context, requester string, args map[string]any) mcp.Result {
-			return record(ctx, items, webhook, notify, requester, args)
+			return record(ctx, items, webhook, notify, texts, requester, args)
 		},
 	}}}
 }
 
-func record(ctx context.Context, items queue.Queue, webhook sender.Sender, notify []string, requester string,
-	args map[string]any) mcp.Result {
+func record(ctx context.Context, items queue.Queue, webhook sender.Sender, notify []string, texts entity.Texts,
+	requester string, args map[string]any) mcp.Result {
 	description := text(args["description"]) + "\n\n" + fmt.Sprintf(queue.Requested, requester)
 	iid, _ := strconv.Atoi(text(args["iid"]))
 	title := text(args["title"])
@@ -83,7 +81,7 @@ func record(ctx context.Context, items queue.Queue, webhook sender.Sender, notif
 		if err != nil {
 			return mcp.Result{Text: err.Error(), Error: true}
 		}
-		notice := fmt.Sprintf(Opened, items.Link(opened), title)
+		notice := texts.Say(entity.MsgLearningOpened, "link", items.Link(opened), "title", title)
 		for _, to := range notify {
 			if _, err := webhook.Forward(ctx, requester, to, notice); err != nil {
 				log.FromContext(ctx).WithError(err).Warnf("learning notice failed iid=%d to=%s", opened, to)
