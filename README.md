@@ -128,7 +128,8 @@ sequenceDiagram
 
 In a space the bot never teaches or takes a token: it asks to be called in private. A token pasted
 in a space is refused with a warning to revoke it. The login can also be sent as
-`/token claude <token>` (from `claude setup-token`) or `/token gemini <oauth_creds.json>`.
+`/token claude <token>` (from `claude setup-token`) or `/token gemini <oauth_creds.json>`; Gemini
+also needs the person's own Google Cloud project, `/token gemini_project <project ID>`.
 
 ### The marketplace
 

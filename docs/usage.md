@@ -38,6 +38,12 @@ Two ways:
   - Gemini: sign in with the Gemini CLI, then send `/token gemini` followed by the
     whole content of `~/.gemini/oauth_creds.json`.
 
+Gemini also needs the person's own Google Cloud project, the one where they use Gemini Code
+Assist: `/token gemini_project my-project-123`. Gemini answers run on that project
+(`GOOGLE_CLOUD_PROJECT`); until it is saved, the bot asks for it instead of answering. The
+Gemini CLI login steps run in that project too (`GOOGLE_CLOUD_PROJECT=<project> npx -y
+@google/gemini-cli` on Mac and Linux, `$env:GOOGLE_CLOUD_PROJECT="<project>"; ...` on Windows).
+
 ## Commands
 
 | Command | Where | What it does |

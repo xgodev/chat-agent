@@ -11,13 +11,16 @@ const IACommand = "ia"
 // IAKind is the key of the user's AI in the credentials store, beside their tokens.
 const IAKind = "ia"
 
-// IA is one AI: the credential kind that pays for its answers and the model aliases /model
-// accepts while it is chosen (its default model is in the tenant file).
+// IA is one AI: the credential kind that pays for its answers, the other kinds its answers
+// need (Needs) and the model aliases /model accepts while it is chosen (its default model is in
+// the tenant file).
 type IA struct {
 	// Name is how the user names the AI.
 	Name string
 	// Credential is the credential kind of the AI's login.
 	Credential string
+	// Needs are the other credential kinds every answer of the AI needs.
+	Needs []string
 	// Models are the model aliases of the AI's CLI.
 	Models []string
 }
@@ -26,8 +29,8 @@ type IA struct {
 var IAs = []IA{
 	// Aliases the Claude CLI resolves to the latest model of each family.
 	{Name: "claude", Credential: "claude", Models: []string{"opus", "sonnet", "haiku"}},
-	// Aliases the Gemini CLI resolves the same way.
-	{Name: "gemini", Credential: "gemini", Models: []string{"pro", "flash", "flash-lite"}},
+	// Aliases the Gemini CLI resolves the same way; it answers on the person's own project.
+	{Name: "gemini", Credential: "gemini", Needs: []string{GeminiProjectKind}, Models: []string{"pro", "flash", "flash-lite"}},
 }
 
 // DefaultIA is the AI of a command as loaded and of saved history without one: the first one

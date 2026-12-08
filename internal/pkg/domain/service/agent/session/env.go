@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 )
 
 // BotPrefixes start the bot's own settings (its tokens among them): the session drops every
@@ -46,8 +48,9 @@ const (
 	SkillsEnv = "CHAT_AGENT_SKILLS"
 	// GeminiSettingsEnv is, for Gemini, the question folder's .gemini/settings.json.
 	GeminiSettingsEnv = "CHAT_AGENT_GEMINI_SETTINGS"
-	// GeminiProjectEnv is the tenant's Google Cloud project whose Gemini Code Assist answers.
-	GeminiProjectEnv = "CHAT_AGENT_GEMINI_PROJECT"
+	// GeminiProjectEnv is the asking person's Google Cloud project, whose Gemini Code Assist
+	// answers (their gemini_project credential).
+	GeminiProjectEnv = entity.GeminiProjectEnv
 	// QuestionEnv is the question, which goes to the CLI's stdin: never on a command line,
 	// which process monitors log.
 	QuestionEnv = "CHAT_AGENT_QUESTION"

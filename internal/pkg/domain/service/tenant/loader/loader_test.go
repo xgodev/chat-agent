@@ -59,7 +59,6 @@ func TestParseMinimal(t *testing.T) {
 	assert.Equal(t, "be brief", command.SystemPrompt)
 	assert.Equal(t, entity.DefaultInstructions, command.Instructions)
 	assert.Empty(t, command.Tokens)
-	assert.Empty(t, command.GeminiProject)
 }
 
 func TestParseFull(t *testing.T) {
@@ -68,7 +67,6 @@ func TestParseFull(t *testing.T) {
 		"optional_credentials":    []any{"sso"},
 		"instructions":            "do it",
 		"allowed_sites":           []any{"example.com"},
-		"gemini_project":          "project",
 		"dependency_marketplaces": map[string]any{"base": "https://git/base.git"},
 		"whole_marketplaces":      []any{"base"},
 		"issues_project":          "group/issues",
@@ -105,7 +103,6 @@ func TestParseFull(t *testing.T) {
 	assert.Equal(t, []string{"sso"}, command.OptionalCredentials)
 	assert.Equal(t, "do it", command.Instructions)
 	assert.Equal(t, []string{"example.com"}, command.AllowedSites)
-	assert.Equal(t, "project", command.GeminiProject)
 	assert.Equal(t, map[string]string{"base": "https://git/base.git"}, command.DependencyMarketplaces)
 	assert.Equal(t, []string{"base"}, command.WholeMarketplaces)
 	assert.Equal(t, "group/issues", command.IssuesProject)

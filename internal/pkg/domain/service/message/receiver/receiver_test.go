@@ -372,7 +372,7 @@ func TestAnswerFilesAndImages(t *testing.T) {
 }
 
 func TestUserIA(t *testing.T) {
-	f := setup(t).save("gemini", "{}", "jira", "atl1")
+	f := setup(t).save("gemini", "{}", entity.GeminiProjectKind, "acme-gemini", "jira", "atl1")
 	_, _ = f.follow(f.receive(dm("hi")))
 	assert.Equal(t, "gemini", f.answerer.questions[0].Command.IA, "the first AI with a key")
 	assert.Equal(t, "pro", f.answerer.questions[0].Command.Model)
@@ -392,7 +392,7 @@ func TestUserIA(t *testing.T) {
 }
 
 func TestUseIA(t *testing.T) {
-	f := setup(t).save("gemini", "{}")
+	f := setup(t).save("gemini", "{}", entity.GeminiProjectKind, "acme-gemini")
 	reply := f.receive(dm(" Use Gemini "))
 	assert.Equal(t, "Saving the AI gemini...", reply.Text)
 
@@ -422,7 +422,14 @@ func TestIASwitch(t *testing.T) {
 	assert.Equal(t, "To use gemini, first add the gemini token. "+PrivateOnly, reply.Text)
 
 	reply = f.receive(command(entity.IACommand, "gemini", true))
-	assert.Equal(t, "To use gemini, first add:\n\n"+f.deps.Command.Kinds()["gemini"].Guide(""), reply.Text)
+	kinds := f.deps.Command.Kinds()
+	assert.Equal(t, "To use gemini, first add:\n\n"+kinds[entity.GeminiProjectKind].Guide("")+"\n\n"+kinds["gemini"].Guide(""), reply.Text,
+		"the project first, since the login runs in it")
+
+	f.save(entity.GeminiProjectKind, "acme-gemini")
+	reply = f.receive(command(entity.IACommand, "gemini", true))
+	assert.Equal(t, "To use gemini, first add:\n\n"+entity.GeminiLogin("acme-gemini").Guide(""), reply.Text,
+		"the login runs in the saved project")
 
 	f.credentials.getErr["gemini"] = down
 	assert.Contains(t, f.receive(command(entity.IACommand, "gemini", true)).Text, "store down")
@@ -578,4 +585,32 @@ func TestProvide(t *testing.T) {
 		&refresher.Loaded{Refresher: fakeRefresher{}})
 	assert.Same(t, authorizer, bot.(*receiver).Authorizer)
 	assert.Equal(t, fakeRefresher{}, bot.(*receiver).Plugins)
+}
+
+func TestGeminiProject(t *testing.T) {
+	f := setup(t).save("gemini", "{}", "jira", "atl1")
+	reply := f.receive(dm("why?"))
+	assert.Equal(t, "Hi! "+OwnAccount+" Before I answer, you still need to add:\n\n"+
+		f.deps.Command.Kinds()[entity.GeminiProjectKind].Guide(""), reply.Text, "Gemini needs the person's project")
+	assert.Nil(t, reply.Followup)
+	assert.Equal(t, fmt.Sprintf("Hi! %s Before I answer, you still need to add: %s. %s",
+		OwnAccount, entity.GeminiProjectKind, PrivateOnly), f.receive(entity.ChatRequest{User: ana, Question: "why?"}).Text)
+
+	reply = f.receive(command(entity.TokenCommand, "gemini_project Acme Gemini", true))
+	assert.Contains(t, reply.Text, "I did not save your gemini_project token: this is not a Google Cloud project ID")
+
+	_, err := f.follow(f.receive(command(entity.TokenCommand, "gemini_project acme-gemini", true)))
+	require.NoError(t, err)
+	assert.Equal(t, "acme-gemini", f.credentials.saved(ana, entity.GeminiProjectKind))
+
+	_, err = f.follow(f.receive(dm("why?")))
+	require.NoError(t, err)
+	q := f.answerer.questions[0]
+	assert.Equal(t, "gemini", q.Command.IA)
+	assert.Equal(t, "acme-gemini", q.Env[entity.GeminiProjectEnv], "the question runs on the person's project")
+
+	f = setup(t).save("claude", "sk", "jira", "atl1")
+	_, err = f.follow(f.receive(dm("why?")))
+	require.NoError(t, err)
+	assert.NotContains(t, f.answerer.questions[0].Env, entity.GeminiProjectEnv, "Claude needs no project")
 }

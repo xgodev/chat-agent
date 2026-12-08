@@ -13,10 +13,9 @@ const DefaultInstructions = ".chat-agent/instructions.md"
 // question runs on (the first AI and its default as loaded).
 //
 // Instructions is the agent's CLAUDE.md relative to the marketplace root; AllowedSites are
-// always open in the browser MCP (Playwright globs); GeminiProject is the Google Cloud project
-// of the Gemini login (empty: the user's own); DependencyMarketplaces is where each marketplace
-// the plugins depend on comes from (owner/repo on GitHub); WholeMarketplaces are those whose
-// plugins are all installed; IssuesProject is the GitLab project of the learning queue (empty:
+// always open in the browser MCP (Playwright globs); DependencyMarketplaces is where each
+// marketplace the plugins depend on comes from (owner/repo on GitHub); WholeMarketplaces are
+// those whose plugins are all installed; IssuesProject is the GitLab project of the learning queue (empty:
 // the agent cannot learn); DocsPath is the folder search_docs indexes, relative to the
 // marketplace root (empty: no index); Tokens are the user tokens the tenant declares.
 type Command struct {
@@ -42,8 +41,6 @@ type Command struct {
 	Instructions string
 	// AllowedSites are always open in the browser MCP.
 	AllowedSites []string
-	// GeminiProject is the Google Cloud project of the Gemini login.
-	GeminiProject string
 	// DependencyMarketplaces maps each marketplace the plugins depend on to owner/repo.
 	DependencyMarketplaces map[string]string
 	// WholeMarketplaces are the marketplaces whose plugins are all installed.
@@ -58,7 +55,7 @@ type Command struct {
 
 // Kinds returns every credential kind of this tenant: the AI logins and its tokens.
 func (c Command) Kinds() map[string]CredentialKind {
-	kinds := Builtins(c.GeminiProject)
+	kinds := Builtins()
 	for name, kind := range c.Tokens {
 		kinds[name] = kind
 	}

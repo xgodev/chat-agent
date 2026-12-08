@@ -82,9 +82,9 @@ func TestAsk(t *testing.T) {
 	door := mcp.New("http://door/mcp", mcp.Server{Name: "chat"})
 	answer, err := ask(t, c, Deps{Browser: "browser-mcp", Door: door, Installed: func() []string { return []string{"/dev/plugin"} }},
 		entity.Question{
-			Command: entity.Command{Model: "pro", SystemPrompt: "be nice", GeminiProject: "p1",
+			Command: entity.Command{Model: "pro", SystemPrompt: "be nice",
 				Tokens: map[string]entity.CredentialKind{"jira": {Env: "JIRA", OAuth: &entity.OAuthServer{MCPURL: "https://jira/mcp"}}}},
-			Text: "why?", Context: "saved: jira", Env: map[string]string{"JIRA": "j"},
+			Text: "why?", Context: "saved: jira", Env: map[string]string{"JIRA": "j", session.GeminiProjectEnv: "p1"},
 		})
 	require.NoError(t, err)
 	assert.Equal(t, "the answer is 42", answer.Text)
@@ -113,7 +113,6 @@ func TestAskSessions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "--session-id=s1", c.args[len(c.args)-1])
 	assert.Equal(t, &entity.Session{ID: "g1", Transcript: []byte("new"), IA: "gemini"}, answer.Session)
-	assert.NotContains(t, c.env, session.GeminiProjectEnv)
 
 	c = &cli{lines: said[2:], outgoing: "newer"}
 	answer, err = ask(t, c, Deps{}, entity.Question{Session: &entity.Session{ID: "s1", Transcript: []byte("old"), IA: "gemini"}})

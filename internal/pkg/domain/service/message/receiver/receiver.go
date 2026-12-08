@@ -120,7 +120,7 @@ func (r *receiver) route(ctx context.Context, request entity.ChatRequest) (entit
 	}
 	keys := entity.IACredentials()
 	if found {
-		keys = []string{ia.Credential}
+		keys = append(append([]string{}, ia.Needs...), ia.Credential)
 	} else {
 		ia = entity.IAs[0]
 	}
@@ -450,6 +450,21 @@ func (r *receiver) token(ctx context.Context, request entity.ChatRequest) (entit
 	}}, nil
 }
 
+// unsaved returns the kinds among names that user has not saved.
+func (r *receiver) unsaved(ctx context.Context, user string, names []string) ([]string, error) {
+	var missing []string
+	for _, name := range names {
+		_, ok, err := r.get(ctx, user, name)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
+}
+
 // userIA returns the AI user picked with /ia; without one, the first AI whose key they saved
 // (Claude before Gemini); not found when they have no AI key at all.
 func (r *receiver) userIA(ctx context.Context, user string) (entity.IA, bool, error) {
@@ -524,7 +539,11 @@ func (r *receiver) ia(ctx context.Context, request entity.ChatRequest) (entity.R
 			return entity.Reply{Text: fmt.Sprintf("To use %s, first add the %s token. %s",
 				name, ia.Credential, PrivateOnly)}, nil
 		}
-		guide, buttons, err := r.guides(ctx, request.User, []string{ia.Credential})
+		names, err := r.unsaved(ctx, request.User, ia.Needs)
+		if err != nil {
+			return entity.Reply{}, err
+		}
+		guide, buttons, err := r.guides(ctx, request.User, append(names, ia.Credential))
 		return entity.Reply{Text: fmt.Sprintf("To use %s, first add:\n\n%s", name, guide), Buttons: buttons}, err
 	}
 	return entity.Reply{Text: fmt.Sprintf("Saving the AI %s...", name), Followup: func(ctx context.Context, message string) error {
@@ -590,7 +609,10 @@ func (r *receiver) guides(ctx context.Context, user string, names []string) (str
 	var logins, others []string
 	var buttons []entity.Button
 	for _, name := range names {
-		kind := r.kinds[name]
+		kind, err := r.kind(ctx, user, name)
+		if err != nil {
+			return "", nil, err
+		}
 		if login, ok := r.Logins[name]; ok {
 			link, err := login.Link(ctx, user)
 			if err != nil {
@@ -602,7 +624,6 @@ func (r *receiver) guides(ctx context.Context, user string, names []string) (str
 		}
 		link := ""
 		if kind.OAuth != nil && r.Authorizer != nil {
-			var err error
 			if link, err = r.Authorizer.Link(ctx, user, name); err != nil {
 				return "", nil, err
 			}
@@ -614,6 +635,21 @@ func (r *receiver) guides(ctx context.Context, user string, names []string) (str
 		guides = append(guides, strings.Join(logins, "\n"), PasteCode)
 	}
 	return strings.Join(append(guides, others...), "\n\n"), buttons, nil
+}
+
+// kind returns the name kind as user is taught it: the Gemini login runs in their saved project.
+func (r *receiver) kind(ctx context.Context, user, name string) (entity.CredentialKind, error) {
+	kind := r.kinds[name]
+	if name != "gemini" {
+		return kind, nil
+	}
+	project, _, err := r.get(ctx, user, entity.GeminiProjectKind)
+	if err != nil {
+		return entity.CredentialKind{}, err
+	}
+	login := entity.GeminiLogin(project)
+	kind.Steps = login.Steps
+	return kind, nil
 }
 
 // loginCode returns the AI and the code when text is the code a login page showed.
