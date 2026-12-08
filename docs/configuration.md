@@ -123,6 +123,7 @@ One file, one top key: the tenant name. Example with every field:
     "whole_marketplaces": [],
     "issues_project": "acme/learning",
     "docs_path": "docs",
+    "messages": {"synced": "Marketplace at {commit}."},
     "tokens": {
       "tracker": {
         "env": "TRACKER_TOKEN",
@@ -155,6 +156,7 @@ One file, one top key: the tenant name. Example with every field:
 | `issues_project` | no | GitLab project (`group/project`) of the learning queue |
 | `docs_path` | no | Marketplace folder indexed by `search_docs` |
 | `tokens` | no | The user tokens of this company, below |
+| `messages` | no | Message id → text that replaces a default text of the chat ([messages](#messages)) |
 
 Exactly one tenant per file, and only the fields above: the bot refuses to start otherwise.
 
@@ -307,6 +309,116 @@ replica takes the callback.
   }
 }
 ```
+
+### Messages
+
+Every text a person reads in the chat has an id and an English default. `messages` replaces
+any of them, for example to speak the company's language:
+
+```json
+"messages": {
+  "usage": "Send me your question. /token adds your tokens; /ia and /model switch the AI and the model.",
+  "synced": "Marketplace at {commit}."
+}
+```
+
+`{name}` is a placeholder the bot fills in. A text must have exactly the placeholders of its
+default, each as many times as wanted: the bot refuses to start on an unknown id or on a
+missing or extra placeholder. Texts the agent reads (the attached files' list, the learning
+request) are not messages. A token's own `title`, `steps` and `use` are set in `tokens`.
+
+| Id | Placeholders | Default |
+|---|---|---|
+| `usage` | — | Send me your question in plain text (in a space, mention me with @). /token explains how to add your tokens; /ia switches the AI (claude or gemini); /model switches the model. I remember the subject: in a space, while it is the same thread; in private, until 30 min without a message or until you send /new. |
+| `no_commands` | `{usage}` | I have no other commands, only /token, /ia, /model, /new and /sync. {usage} |
+| `no_sync` | — | I do not refresh the marketplace here: it is fixed in this install. |
+| `syncing` | — | Refreshing the marketplace... |
+| `synced` | `{commit}` | Marketplace updated: {commit}. |
+| `sync_failed` | `{error}` | I could not refresh the marketplace: {error} |
+| `closed` | — | Subject closed: the next question starts from scratch. |
+| `thread_subject` | — | Here the subject is the thread: to start from scratch, ask outside of it. |
+| `close_failed` | `{error}` | I could not close the subject: {error} |
+| `working` | — | ... |
+| `answer_failed` | `{error}` | I could not answer: {error} |
+| `credentials_failed` | `{error}` | I could not read your credentials: {error} |
+| `welcome` | `{guides}` | Hi! I answer with your own account, never with a shared one. Before I answer, you still need to add:<br><br>{guides} |
+| `welcome_in_space` | `{kinds}` `{private_only}` | Hi! I answer with your own account, never with a shared one. Before I answer, you still need to add: {kinds}. {private_only} |
+| `private_only` | — | I only set up tokens in private, never in a space with other people: message me directly and I will show you the steps there. |
+| `leaked` | `{private_only}` | The token you sent is visible in the space: revoke it and make a new one. {private_only} |
+| `not_pasted` | `{guide}` `{kind}` | {kind} is not pasted: authorize it through the link.<br><br>{guide} |
+| `no_oauth` | `{kind}` | I cannot connect {kind} in this install. |
+| `paste_code` | — | Click the button, sign in and authorize. The page shows a code: copy it and paste it here, in a private message to me. |
+| `token_rejected` | `{guide}` `{kind}` `{problem}` | I did not save your {kind} token: {problem}<br><br>{guide} |
+| `token_saving` | `{kind}` | Saving your {kind} token... |
+| `token_save_failed` | `{error}` `{kind}` | I could not save your {kind} token: {error} |
+| `token_saved` | `{kind}` `{usage}` | Your {kind} token is saved. {usage} |
+| `token_title` | `{kind}` | Token {kind} |
+| `token_last_step` | `{kind}` `{sample}` | Here, in a private message to me, send /token {kind} followed by the token, like this: `/token {kind} {sample}...` |
+| `oauth_last_step` | `{link}` | Open this link (only yours, valid for 1 hour) and authorize: {link} |
+| `login_guide` | `{account}` `{button}` | *{button}*: sign in with {account}. |
+| `not_a_file` | — | this is not the content of the file (it must start with { and end with }). |
+| `incomplete_file` | — | the file came incomplete: copy all of it. |
+| `wrong_file` | — | this is not the file the steps make. |
+| `wrong_token` | — | this does not look like the token the steps make. |
+| `not_a_login` | `{kind}` | this is not a {kind} login: paste what the steps copy. |
+| `ia_help` | `{default}` `{ia}` `{names}` | Your AI: {ia}{default}. To switch, send /ia and the name: {names}. |
+| `model_help` | `{default}` `{model}` `{names}` | Your model: {model}{default}. To switch, send /model and the name: {names}. |
+| `default_mark` | — |  (default) |
+| `list_or` | `{items}` `{last}` | {items} or {last} |
+| `ia_needs_token` | `{guides}` `{ia}` | To use {ia}, first add:<br><br>{guides} |
+| `ia_needs_token_in_space` | `{ia}` `{kind}` `{private_only}` | To use {ia}, first add the {kind} token. {private_only} |
+| `ia_saving` | `{ia}` | Saving the AI {ia}... |
+| `ia_save_failed` | `{error}` | I could not save the AI: {error} |
+| `ia_saved` | `{ia}` | Done: I answer you with {ia}. |
+| `model_of_other_ia` | `{ia}` `{model}` | {model} belongs to {ia}: send /ia {ia} first. |
+| `model_saving` | `{model}` | Saving the model {model}... |
+| `model_save_failed` | `{error}` | I could not save the model: {error} |
+| `model_saved` | `{model}` | Done: I answer you with {model}. |
+| `signing_in` | `{ia}` | Signing in to {ia}... |
+| `sign_in_refused` | `{error}` `{guides}` `{ia}` | I did not sign in to {ia}: {error}.<br><br>{guides} |
+| `sign_in_failed` | `{error}` `{ia}` | I could not sign in to {ia}: {error} |
+| `signed_in` | `{ia}` | Done: {ia} is connected. Send your question. |
+| `drive_unsupported` | `{names}` | I did not read {names}: I cannot open Google Drive files yet. Upload the file to the conversation instead. |
+| `download_failed` | `{error}` `{name}` | I could not download the attachment {name}: {error} |
+| `no_media` | — | this mode does not download attachments |
+| `file_failed` | `{name}` | I could not deliver the file {name}. |
+| `attachment_name` | — | the attachment |
+| `files_header` | — | Files (links last 7 days) |
+| `image_alt` | `{number}` | Image {number} of the answer |
+| `gemini_no_model` | `{model}` | the model {model} is not available in Gemini. Switch it with /model (e.g. /model flash). |
+| `claude_title` | — | Claude token (answers use your own Claude subscription) |
+| `claude_step_1` | — | Install Claude Code on your computer (Windows, Mac or Linux): https://claude.com/claude-code |
+| `claude_step_2` | — | Open the terminal (on Windows, PowerShell; on Mac, the Terminal app) and run: `claude setup-token` |
+| `claude_step_3` | — | The browser opens: sign in with your Claude account and authorize. |
+| `claude_step_4` | — | Back in the terminal, copy the token it shows (it starts with sk-ant-oat and lasts 1 year). |
+| `claude_button` | — | Use Claude |
+| `claude_account` | — | your Claude account (it needs a Claude subscription) |
+| `gemini_title` | — | Gemini login (answers use your own Google account) |
+| `gemini_step_1` | — | Install Node.js on your computer: https://nodejs.org |
+| `gemini_step_2` | `{project}` | Open the terminal and run the command below. On Mac and Linux: `GOOGLE_CLOUD_PROJECT={project} npx -y @google/gemini-cli`<br>On Windows (PowerShell): `$env:GOOGLE_CLOUD_PROJECT="{project}"; npx -y @google/gemini-cli` |
+| `gemini_step_2_no_project` | `{project}` | Open the terminal and run the command below, with your project ID (/token gemini_project) in place of {project}. On Mac and Linux: `GOOGLE_CLOUD_PROJECT={project} npx -y @google/gemini-cli`<br>On Windows (PowerShell): `$env:GOOGLE_CLOUD_PROJECT="{project}"; npx -y @google/gemini-cli` |
+| `gemini_step_3` | — | Choose Sign in with Google, sign in with your company Google account and, when it shows Plan: Gemini Code Assist, leave with /quit. |
+| `gemini_step_4` | — | Copy the whole content of the login file. On Mac and Linux: `cat ~/.gemini/oauth_creds.json`<br>On Windows (PowerShell): `Get-Content $env:USERPROFILE\.gemini\oauth_creds.json` |
+| `gemini_button` | — | Use Gemini |
+| `gemini_account` | — | your company Google account |
+| `gemini_project_title` | — | Your Google Cloud project for Gemini (answers run on your own project) |
+| `gemini_project_step_1` | — | Open https://console.cloud.google.com and, in the project picker at the top, choose the Google Cloud project where you use Gemini Code Assist. |
+| `gemini_project_step_2` | — | Copy its project ID (the ID column, like my-project-123; not the project name). |
+| `gemini_project_step_3` | — | You need the role Gemini for Google Cloud User (roles/cloudaicompanion.user) on that project; if Gemini answers permission denied, ask your Google Cloud admin for it. |
+| `gemini_project_invalid` | — | this is not a Google Cloud project ID (like my-project-123: lowercase letters, digits and hyphens). |
+| `webhook_help` | — | /webhook &lt;system&gt; (in private) makes the token a system uses to send messages through me; /webhook revoke &lt;system&gt; turns it off. Inside a group, /webhook alone shows the group id. |
+| `webhook_space_id` | `{space}` | This group's id for the webhook: {space}. The system sends {"to": "{space}", "text": "..."}. |
+| `webhook_private_only` | `{system}` | I only show webhook tokens in private: message me directly and send /webhook {system}. |
+| `webhook_issued` | `{system}` `{token}` `{url}` | Token of the system {system} (keep it now, I do not show it again; making another one revokes this one):<br>{token}<br><br>POST {url}<br>Authorization: Bearer &lt;token&gt;<br>{"to": "the person's email" or "spaces/...", "text": "..."}<br><br>The person must have talked to me in private before; for a group, I must be in it. |
+| `webhook_revoked` | `{system}` | Webhook of the system {system} revoked: the old token no longer works. |
+| `webhook_bad_system` | — | Invalid system name: use lowercase letters, digits and hyphens (up to 40), for example monitoring-alerts. |
+| `webhook_store_failed` | `{error}` | I could not store the token: {error} |
+| `oauth_done` | `{kind}` | {kind} is connected. Go back to the chat and ask again. |
+| `oauth_failed` | `{reason}` | I could not connect: {reason}. Ask for a new link in the chat. |
+| `oauth_off` | — | OAuth is off |
+| `oauth_incomplete` | — | incomplete authorization |
+| `learning_opened` | `{link}` `{title}` | New request in the learning queue: &lt;{link}\|{title}&gt; |
+
 
 ## The marketplace
 

@@ -9,6 +9,7 @@ import (
 
 	gen_remote_71a7ee1d "github.com/xgodev/chat-agent/gen/internal/pkg/client/docs/remote"
 	gen_learning_9e168bcc "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/learning"
+	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	gen_local_3656be82 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/webhook/sender/local"
 	src_servers_56b3e6df "github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp/servers"
 )
@@ -26,6 +27,7 @@ func ProvideModule() fx.Option {
 			gen_remote_71a7ee1d.ProvideModule(),
 			OptionsModule(),
 			gen_learning_9e168bcc.ProvideModule(),
+			gen_loader_c73ad2a9.NewModule(),
 			gen_local_3656be82.NewModule(),
 			fx.Provide(src_servers_56b3e6df.Provide),
 		)

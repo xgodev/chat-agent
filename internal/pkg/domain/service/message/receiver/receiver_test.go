@@ -2,7 +2,6 @@ package receiver
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -129,26 +128,26 @@ func TestNewSkipsOAuthWithoutAuthorizer(t *testing.T) {
 }
 
 func TestUnknownCommand(t *testing.T) {
-	assert.Equal(t, NoCommands, setup(t).receive(command("deploy", "", true)).Text)
+	assert.Equal(t, say(entity.MsgNoCommands, "usage", say(entity.MsgUsage)), setup(t).receive(command("deploy", "", true)).Text)
 }
 
 func TestClose(t *testing.T) {
 	f := setup(t)
 	f.conversations.saved[ana+"|"+DirectSubject] = entity.Saved{}
-	assert.Equal(t, ThreadSubject, f.receive(entity.ChatRequest{Command: NewCommand, Thread: "t"}).Text)
-	assert.Equal(t, Closed, f.receive(command(NewCommand, "", true)).Text)
+	assert.Equal(t, say(entity.MsgThreadSubject), f.receive(entity.ChatRequest{Command: NewCommand, Thread: "t"}).Text)
+	assert.Equal(t, say(entity.MsgClosed), f.receive(command(NewCommand, "", true)).Text)
 	assert.Empty(t, f.conversations.saved)
 
 	f.conversations.dropErr = down
 	assert.Equal(t, "I could not close the subject: store down", f.receive(command(NewCommand, "", true)).Text)
 
 	f.deps.Conversations = nil
-	assert.Equal(t, Closed, f.receive(command(NewCommand, "", true)).Text)
+	assert.Equal(t, say(entity.MsgClosed), f.receive(command(NewCommand, "", true)).Text)
 }
 
 func TestSync(t *testing.T) {
 	f := setup(t)
-	assert.Equal(t, NoSync, f.receive(command(SyncCommand, "", true)).Text)
+	assert.Equal(t, say(entity.MsgNoSync), f.receive(command(SyncCommand, "", true)).Text)
 
 	f.deps.Plugins = fakeRefresher{commit: "0123456789abcdef"}
 	reply := f.receive(command(SyncCommand, "", true))
@@ -175,7 +174,7 @@ func TestWelcomeInPrivate(t *testing.T) {
 	f := setup(t)
 	reply := f.receive(dm("hi"))
 	assert.Nil(t, reply.Followup)
-	assert.True(t, strings.HasPrefix(reply.Text, "Hi! "+OwnAccount+" Before I answer, you still need to add:\n\n"))
+	assert.True(t, strings.HasPrefix(reply.Text, "Hi! I answer with your own account, never with a shared one. Before I answer, you still need to add:\n\n"))
 	kinds := f.deps.Command.Kinds()
 	want := strings.Join([]string{kinds["claude"].Guide(""), kinds["gemini"].Guide(""), kinds["jira"].Guide("")}, "\n\n")
 	assert.True(t, strings.HasSuffix(reply.Text, want), reply.Text)
@@ -188,7 +187,7 @@ func TestWelcomeWithLogins(t *testing.T) {
 	f.save("jira", "atl1")
 	reply := f.receive(dm("hi"))
 	kinds := f.deps.Command.Kinds()
-	assert.Contains(t, reply.Text, kinds["claude"].LoginGuide()+"\n"+kinds["gemini"].LoginGuide()+"\n\n"+PasteCode)
+	assert.Contains(t, reply.Text, kinds["claude"].LoginGuide()+"\n"+kinds["gemini"].LoginGuide()+"\n\n"+say(entity.MsgPasteCode))
 	assert.Equal(t, []entity.Button{
 		{Label: "Use Claude", Link: "https://login/claude?u=" + ana},
 		{Label: "Use Gemini", Link: "https://login/gemini?u=" + ana},
@@ -201,14 +200,14 @@ func TestWelcomeWithLogins(t *testing.T) {
 func TestWelcomeInSpace(t *testing.T) {
 	f := setup(t).save("claude", "sk")
 	reply := f.receive(group("hi"))
-	assert.Equal(t, "Hi! "+OwnAccount+" Before I answer, you still need to add: jira. "+PrivateOnly, reply.Text)
+	assert.Equal(t, "Hi! I answer with your own account, never with a shared one. Before I answer, you still need to add: jira. "+say(entity.MsgPrivateOnly), reply.Text)
 }
 
 func TestUsageAndDrive(t *testing.T) {
 	f := setup(t).save("claude", "sk", "jira", "atl1")
-	assert.Equal(t, Usage, f.receive(dm("")).Text)
+	assert.Equal(t, say(entity.MsgUsage), f.receive(dm("")).Text)
 	drive := entity.ChatRequest{Direct: true, Attachments: []entity.Attachment{{Name: "plan", DriveFile: "d"}, {DriveFile: "e"}}}
-	assert.Equal(t, fmt.Sprintf(DriveUnsupported, "plan, the attachment"), f.receive(drive).Text)
+	assert.Equal(t, say(entity.MsgDriveUnsupported, "names", "plan, the attachment"), f.receive(drive).Text)
 }
 
 func TestCredentialErrors(t *testing.T) {
@@ -264,7 +263,7 @@ func TestAnswerContextOfAbsent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "The person has not added yet: sso, notes, wiki. This conversation is in a space with other"+
 		" people: never ask for nor teach a token here. If the question needs one of them, do not try without"+
-		" it nor answer from memory: answer only with this sentence, copied as is: "+PrivateOnly,
+		" it nor answer from memory: answer only with this sentence, copied as is: "+say(entity.MsgPrivateOnly),
 		f.answerer.questions[1].Context)
 }
 
@@ -331,7 +330,7 @@ func TestAttachments(t *testing.T) {
 	q := f.answerer.questions[0]
 	assert.Equal(t, OnlyFiles+FilesList+"attachments/a.txt, attachments/2-a.txt", q.Text)
 	assert.Equal(t, []entity.File{{Name: "a.txt", Content: []byte("a")}, {Name: "2-a.txt", Content: []byte("b")}}, q.Files)
-	assert.Equal(t, "answer\n\n"+fmt.Sprintf(DriveUnsupported, "doc"), update.Text)
+	assert.Equal(t, "answer\n\n"+say(entity.MsgDriveUnsupported, "names", "doc"), update.Text)
 
 	request.Attachments = []entity.Attachment{{Name: "x", Resource: "missing"}}
 	update, err = f.follow(f.receive(request))
@@ -341,7 +340,7 @@ func TestAttachments(t *testing.T) {
 	f.deps.Media = nil
 	update, err = f.follow(f.receive(request))
 	assert.True(t, errors.IsServiceUnavailable(err))
-	assert.Equal(t, "I could not download the attachment x: "+NoMedia, update.Text)
+	assert.Equal(t, "I could not download the attachment x: "+say(entity.MsgNoMedia), update.Text)
 }
 
 func TestFileNames(t *testing.T) {
@@ -354,7 +353,7 @@ func TestAnswerFilesAndImages(t *testing.T) {
 	f.answerer.answer = entity.Answer{Text: "chart", Images: [][]byte{{1}, {2}}, Files: []entity.File{{Name: "r.csv"}}}
 	update, err := f.follow(f.receive(dm("chart?")))
 	require.NoError(t, err)
-	assert.Equal(t, "chart\n\n"+fmt.Sprintf(FileFailed, "r.csv"), update.Text, "no publisher delivers nothing")
+	assert.Equal(t, "chart\n\n"+say(entity.MsgFileFailed, "name", "r.csv"), update.Text, "no publisher delivers nothing")
 	assert.Nil(t, update.Images)
 
 	f.deps.Images = fakePublisher{}
@@ -366,7 +365,7 @@ func TestAnswerFilesAndImages(t *testing.T) {
 
 	f.deps.Images = fakePublisher{imageErr: down, fileErr: down}
 	update, _ = f.follow(f.receive(dm("chart?")))
-	assert.Equal(t, "chart\n\n"+fmt.Sprintf(FileFailed, "r.csv"), update.Text)
+	assert.Equal(t, "chart\n\n"+say(entity.MsgFileFailed, "name", "r.csv"), update.Text)
 	assert.Empty(t, update.Images)
 	assert.Empty(t, update.Files)
 }
@@ -403,11 +402,11 @@ func TestUseIA(t *testing.T) {
 
 func TestIACommand(t *testing.T) {
 	f := setup(t)
-	assert.Equal(t, entity.IAHelp(entity.IAs[0], true), f.receive(command(entity.IACommand, "", true)).Text)
+	assert.Equal(t, entity.IAHelp(nil, entity.IAs[0], true), f.receive(command(entity.IACommand, "", true)).Text)
 	f.save("gemini", "{}")
-	assert.Equal(t, entity.IAHelp(entity.IAs[1], true), f.receive(command(entity.IACommand, "", true)).Text)
+	assert.Equal(t, entity.IAHelp(nil, entity.IAs[1], true), f.receive(command(entity.IACommand, "", true)).Text)
 	f.save(entity.IAKind, "claude")
-	assert.Equal(t, entity.IAHelp(entity.IAs[0], false), f.receive(command(entity.IACommand, "x", true)).Text)
+	assert.Equal(t, entity.IAHelp(nil, entity.IAs[0], false), f.receive(command(entity.IACommand, "x", true)).Text)
 
 	for _, kind := range []string{entity.IAKind, "claude"} {
 		f := setup(t)
@@ -419,7 +418,7 @@ func TestIACommand(t *testing.T) {
 func TestIASwitch(t *testing.T) {
 	f := setup(t)
 	reply := f.receive(command(entity.IACommand, "Gemini", false))
-	assert.Equal(t, "To use gemini, first add the gemini token. "+PrivateOnly, reply.Text)
+	assert.Equal(t, "To use gemini, first add the gemini token. "+say(entity.MsgPrivateOnly), reply.Text)
 
 	reply = f.receive(command(entity.IACommand, "gemini", true))
 	kinds := f.deps.Command.Kinds()
@@ -428,7 +427,7 @@ func TestIASwitch(t *testing.T) {
 
 	f.save(entity.GeminiProjectKind, "acme-gemini")
 	reply = f.receive(command(entity.IACommand, "gemini", true))
-	assert.Equal(t, "To use gemini, first add:\n\n"+entity.GeminiLogin("acme-gemini").Guide(""), reply.Text,
+	assert.Equal(t, "To use gemini, first add:\n\n"+entity.GeminiLogin(nil, "acme-gemini").Guide(""), reply.Text,
 		"the login runs in the saved project")
 
 	f.credentials.getErr["gemini"] = down
@@ -449,11 +448,11 @@ func TestIASwitch(t *testing.T) {
 
 func TestModelCommand(t *testing.T) {
 	f := setup(t)
-	assert.Equal(t, entity.ModelHelp("opus", true, entity.IAs[0]), f.receive(command(entity.ModelCommand, "", true)).Text)
+	assert.Equal(t, entity.ModelHelp(nil, "opus", true, entity.IAs[0]), f.receive(command(entity.ModelCommand, "", true)).Text)
 	assert.Equal(t, "pro belongs to gemini: send /ia gemini first.", f.receive(command(entity.ModelCommand, "Pro", true)).Text)
 
 	f.save(entity.ModelKind, "sonnet")
-	assert.Equal(t, entity.ModelHelp("sonnet", false, entity.IAs[0]), f.receive(command(entity.ModelCommand, "", true)).Text)
+	assert.Equal(t, entity.ModelHelp(nil, "sonnet", false, entity.IAs[0]), f.receive(command(entity.ModelCommand, "", true)).Text)
 
 	update, err := f.follow(f.receive(command(entity.ModelCommand, "haiku", true)))
 	require.NoError(t, err)
@@ -474,8 +473,8 @@ func TestModelCommand(t *testing.T) {
 
 func TestTokenInSpace(t *testing.T) {
 	f := setup(t)
-	assert.Equal(t, PrivateOnly, f.receive(command(entity.TokenCommand, "jira", false)).Text)
-	assert.Equal(t, Leaked+" "+PrivateOnly, f.receive(command(entity.TokenCommand, "jira atl1", false)).Text)
+	assert.Equal(t, say(entity.MsgPrivateOnly), f.receive(command(entity.TokenCommand, "jira", false)).Text)
+	assert.Equal(t, say(entity.MsgLeaked, "private_only", say(entity.MsgPrivateOnly)), f.receive(command(entity.TokenCommand, "jira atl1", false)).Text)
 }
 
 func TestTokenHelp(t *testing.T) {
@@ -501,12 +500,12 @@ func TestTokenGuide(t *testing.T) {
 
 func TestTokenOAuth(t *testing.T) {
 	f := setup(t)
-	assert.Equal(t, fmt.Sprintf(NoOAuth, "wiki"), f.receive(command(entity.TokenCommand, "wiki", true)).Text)
+	assert.Equal(t, say(entity.MsgNoOAuth, "kind", "wiki"), f.receive(command(entity.TokenCommand, "wiki", true)).Text)
 
 	f.deps.Authorizer = fakeAuthorizer{}
 	guide := f.deps.Command.Kinds()["wiki"].Guide("https://auth/wiki?u=" + ana)
 	assert.Equal(t, guide, f.receive(command(entity.TokenCommand, "wiki", true)).Text)
-	assert.Equal(t, fmt.Sprintf(NotPasted, "wiki")+"\n\n"+guide, f.receive(command(entity.TokenCommand, "wiki abc", true)).Text)
+	assert.Equal(t, say(entity.MsgNotPasted, "kind", "wiki", "guide", guide), f.receive(command(entity.TokenCommand, "wiki abc", true)).Text)
 
 	f.deps.Authorizer = fakeAuthorizer{err: down}
 	assert.Contains(t, f.receive(command(entity.TokenCommand, "wiki", true)).Text, "store down")
@@ -518,7 +517,7 @@ func TestTokenSave(t *testing.T) {
 	assert.Equal(t, "Saving your jira token...", reply.Text)
 	update, err := f.follow(reply)
 	require.NoError(t, err)
-	assert.Equal(t, "Your jira token is saved. "+Usage, update.Text)
+	assert.Equal(t, "Your jira token is saved. "+say(entity.MsgUsage), update.Text)
 	assert.Equal(t, "atl123", f.credentials.saved(ana, "jira"))
 
 	f.credentials.saveErr["jira"] = down
@@ -551,7 +550,7 @@ func TestLoginFailures(t *testing.T) {
 	update, err := f.follow(f.receive(dm("abc#def")))
 	require.NoError(t, err)
 	kinds := f.deps.Command.Kinds()
-	assert.Equal(t, "I did not sign in to claude: expired code.\n\n"+kinds["claude"].LoginGuide()+"\n\n"+PasteCode, update.Text)
+	assert.Equal(t, "I did not sign in to claude: expired code.\n\n"+kinds["claude"].LoginGuide()+"\n\n"+say(entity.MsgPasteCode), update.Text)
 	assert.Len(t, update.Buttons, 1)
 
 	f.deps.Logins = logins(fakeLogin{tradeErr: errors.Unauthorizedf("expired code"), linkErr: down}, fakeLogin{})
@@ -578,7 +577,7 @@ func TestWithSent(t *testing.T) {
 func TestProvide(t *testing.T) {
 	f := setup(t)
 	bot := Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, nil, nil, &refresher.Loaded{})
-	assert.Equal(t, NoSync, bot.Receive(f.ctx, command(SyncCommand, "", true)).Text)
+	assert.Equal(t, say(entity.MsgNoSync), bot.Receive(f.ctx, command(SyncCommand, "", true)).Text)
 	kinds := map[string]entity.CredentialKind{"jira": {OAuth: &entity.OAuthServer{}}}
 	authorizer := oauth.New(f.credentials, kinds, "https://bot", nil)
 	bot = Provide(f.deps.Command, f.answerer, f.replier, f.credentials, f.conversations, f.outbox, nil, nil, f.deps.Logins, authorizer,
@@ -590,11 +589,11 @@ func TestProvide(t *testing.T) {
 func TestGeminiProject(t *testing.T) {
 	f := setup(t).save("gemini", "{}", "jira", "atl1")
 	reply := f.receive(dm("why?"))
-	assert.Equal(t, "Hi! "+OwnAccount+" Before I answer, you still need to add:\n\n"+
+	assert.Equal(t, "Hi! I answer with your own account, never with a shared one. Before I answer, you still need to add:\n\n"+
 		f.deps.Command.Kinds()[entity.GeminiProjectKind].Guide(""), reply.Text, "Gemini needs the person's project")
 	assert.Nil(t, reply.Followup)
-	assert.Equal(t, fmt.Sprintf("Hi! %s Before I answer, you still need to add: %s. %s",
-		OwnAccount, entity.GeminiProjectKind, PrivateOnly), f.receive(entity.ChatRequest{User: ana, Question: "why?"}).Text)
+	assert.Equal(t, say(entity.MsgWelcomeInSpace, "kinds", entity.GeminiProjectKind,
+		"private_only", say(entity.MsgPrivateOnly)), f.receive(entity.ChatRequest{User: ana, Question: "why?"}).Text)
 
 	reply = f.receive(command(entity.TokenCommand, "gemini_project Acme Gemini", true))
 	assert.Contains(t, reply.Text, "I did not save your gemini_project token: this is not a Google Cloud project ID")
@@ -614,3 +613,5 @@ func TestGeminiProject(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, f.answerer.questions[0].Env, entity.GeminiProjectEnv, "Claude needs no project")
 }
+
+var say = entity.Texts(nil).Say

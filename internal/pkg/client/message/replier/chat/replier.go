@@ -5,9 +5,9 @@ package chat
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/xgodev/boost/model/errors"
 
@@ -19,22 +19,20 @@ import (
 // API is the Google Chat REST API.
 const API = "https://chat.googleapis.com/v1"
 
-// FilesHeader heads the card of the answer's files.
-const FilesHeader = "Files (links last 7 days)"
-
 type service struct {
-	api  google.API
-	base string
+	api   google.API
+	base  string
+	texts entity.Texts
 }
 
-// New provides the replier on the Chat API.
+// New provides the replier on the Chat API, in the tenant's texts.
 // @Provide(index=0)
-func New(o *google.Options) (replier.Replier, error) {
+func New(o *google.Options, command *entity.Command) (replier.Replier, error) {
 	client, err := google.Client(context.Background(), o.ChatServiceAccount, google.ChatScope)
 	if err != nil {
 		return nil, err
 	}
-	return &service{api: google.API{Client: client, Timeout: o.Timeout}, base: API}, nil
+	return &service{api: google.API{Client: client, Timeout: o.Timeout}, base: API, texts: command.Texts}, nil
 }
 
 // Post posts text in thread (a new message when empty) of space with spaces.messages.create,
@@ -73,10 +71,10 @@ func (s *service) Update(ctx context.Context, message string, update entity.Upda
 	mask := "text"
 	var cards []any
 	if len(update.Images) > 0 {
-		cards = append(cards, imageCard(update.Images))
+		cards = append(cards, s.imageCard(update.Images))
 	}
 	if len(update.Files) > 0 {
-		cards = append(cards, fileCard(update.Files))
+		cards = append(cards, s.fileCard(update.Files))
 	}
 	if len(update.Buttons) > 0 {
 		cards = append(cards, buttonCard(update.Buttons))
@@ -107,22 +105,22 @@ func openLink(label, link string) map[string]any {
 	return map[string]any{"text": label, "onClick": map[string]any{"openLink": map[string]string{"url": link}}}
 }
 
-func imageCard(images []string) map[string]any {
+func (s *service) imageCard(images []string) map[string]any {
 	widgets := make([]any, 0, len(images))
 	for index, link := range images {
 		widgets = append(widgets, map[string]any{"image": map[string]string{
-			"imageUrl": link, "altText": fmt.Sprintf("Image %d of the answer", index+1)}})
+			"imageUrl": link, "altText": s.texts.Say(entity.MsgImageAlt, "number", strconv.Itoa(index+1))}})
 	}
 	return map[string]any{"cardId": "images", "card": map[string]any{"sections": []any{map[string]any{"widgets": widgets}}}}
 }
 
-func fileCard(files []entity.FileLink) map[string]any {
+func (s *service) fileCard(files []entity.FileLink) map[string]any {
 	buttons := make([]any, 0, len(files))
 	for _, file := range files {
 		buttons = append(buttons, openLink(file.Name, file.Link))
 	}
 	return map[string]any{"cardId": "files", "card": map[string]any{"sections": []any{map[string]any{
-		"header": FilesHeader, "widgets": []any{map[string]any{"buttonList": map[string]any{"buttons": buttons}}}}}}}
+		"header": s.texts.Say(entity.MsgFilesHeader), "widgets": []any{map[string]any{"buttonList": map[string]any{"buttons": buttons}}}}}}}
 }
 
 func buttonCard(buttons []entity.Button) map[string]any {

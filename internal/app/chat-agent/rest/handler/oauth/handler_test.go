@@ -35,10 +35,10 @@ func call(h *Handler, query string) (int, string) {
 }
 
 func TestNew(t *testing.T) {
-	assert.Nil(t, New(nil).completer)
+	assert.Nil(t, New(nil, &entity.Command{}).completer)
 	kinds := map[string]entity.CredentialKind{"jira": {OAuth: &entity.OAuthServer{}}}
-	assert.NotNil(t, New(oauth.New(memory.New(), kinds, "https://bot", nil)).completer)
-	code, body := call(New(nil), "code=c&state=s")
+	assert.NotNil(t, New(oauth.New(memory.New(), kinds, "https://bot", nil), &entity.Command{}).completer)
+	code, body := call(New(nil, &entity.Command{}), "code=c&state=s")
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.Equal(t, "I could not connect: OAuth is off. Ask for a new link in the chat.", body)
 }

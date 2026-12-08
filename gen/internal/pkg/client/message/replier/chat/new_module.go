@@ -8,6 +8,7 @@ import (
 	"go.uber.org/fx"
 
 	gen_google_7dc85fc3 "github.com/xgodev/chat-agent/gen/internal/pkg/client/google"
+	gen_loader_c73ad2a9 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/tenant/loader"
 	src_chat_8c22ea5b "github.com/xgodev/chat-agent/internal/pkg/client/message/replier/chat"
 )
 
@@ -22,6 +23,7 @@ func NewModule() fx.Option {
 	NewOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/client/message/replier/chat.New",
 			gen_google_7dc85fc3.OptionsModule(),
+			gen_loader_c73ad2a9.NewModule(),
 			fx.Provide(src_chat_8c22ea5b.New),
 		)
 	})

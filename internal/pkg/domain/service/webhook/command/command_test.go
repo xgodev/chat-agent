@@ -2,7 +2,6 @@ package command
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,9 +40,11 @@ func (*fakeSender) Forward(context.Context, string, string, string) (string, err
 
 func (s *fakeSender) RememberDM(_ context.Context, user, space string) { s.dms[user] = space }
 
+var say = entity.Texts(nil).Say
+
 func setup() (*bot, *fakeSender, *service) {
 	b, s := &bot{}, &fakeSender{dms: map[string]string{}}
-	return b, s, New(b, s, &Options{PublicURL: "https://bot.example.com/"}).(*service)
+	return b, s, New(b, s, &Options{PublicURL: "https://bot.example.com/"}, &entity.Command{}).(*service)
 }
 
 func dm(question string) entity.ChatRequest {
@@ -61,11 +62,11 @@ func TestOthersGoToTheBot(t *testing.T) {
 func TestHelpAndSpaceID(t *testing.T) {
 	_, s, c := setup()
 	ctx := context.Background()
-	assert.Equal(t, Help, c.Receive(ctx, dm("")).Text)
+	assert.Equal(t, say(entity.MsgWebhookHelp), c.Receive(ctx, dm("")).Text)
 	group := entity.ChatRequest{Space: "spaces/g", Command: Command, User: "ana"}
-	assert.Equal(t, fmt.Sprintf(SpaceID, "spaces/g"), c.Receive(ctx, group).Text)
+	assert.Equal(t, say(entity.MsgWebhookSpaceID, "space", "spaces/g"), c.Receive(ctx, group).Text)
 	group.Question = "alerts"
-	assert.Equal(t, fmt.Sprintf(PrivateOnly, "alerts"), c.Receive(ctx, group).Text)
+	assert.Equal(t, say(entity.MsgWebhookPrivateOnly, "system", "alerts"), c.Receive(ctx, group).Text)
 	assert.Equal(t, map[string]string{"ana": "spaces/dm"}, s.dms, "only the DM is remembered")
 	assert.Empty(t, s.issued)
 }
@@ -73,14 +74,14 @@ func TestHelpAndSpaceID(t *testing.T) {
 func TestIssue(t *testing.T) {
 	_, s, c := setup()
 	reply := c.Receive(context.Background(), dm("alerts"))
-	assert.Equal(t, fmt.Sprintf(Issued, "alerts", "alerts.token", "https://bot.example.com/webhook"), reply.Text)
+	assert.Equal(t, say(entity.MsgWebhookIssued, "system", "alerts", "token", "alerts.token", "url", "https://bot.example.com/webhook"), reply.Text)
 	assert.Equal(t, []string{"alerts by ana"}, s.issued)
 }
 
 func TestRevoke(t *testing.T) {
 	_, s, c := setup()
 	ctx := context.Background()
-	assert.Equal(t, fmt.Sprintf(Revoked, "alerts"), c.Receive(ctx, dm("revoke alerts")).Text)
+	assert.Equal(t, say(entity.MsgWebhookRevoked, "system", "alerts"), c.Receive(ctx, dm("revoke alerts")).Text)
 	c.Receive(ctx, dm("revoke"))
 	assert.Equal(t, []string{"alerts by ana", " by ana"}, s.revoked)
 }
@@ -89,7 +90,7 @@ func TestFailures(t *testing.T) {
 	_, s, c := setup()
 	ctx := context.Background()
 	s.err = errors.NewBadRequest(nil, "invalid system")
-	assert.Equal(t, BadSystem, c.Receive(ctx, dm("Bad")).Text)
+	assert.Equal(t, say(entity.MsgWebhookBadSystem), c.Receive(ctx, dm("Bad")).Text)
 	s.err = errors.NewServiceUnavailable(nil, "down")
-	assert.Equal(t, fmt.Sprintf(StoreFailed, "down"), c.Receive(ctx, dm("alerts")).Text)
+	assert.Equal(t, say(entity.MsgWebhookStoreFailed, "error", "down"), c.Receive(ctx, dm("alerts")).Text)
 }

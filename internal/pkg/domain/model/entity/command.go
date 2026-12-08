@@ -51,11 +51,13 @@ type Command struct {
 	DocsPath string
 	// Tokens are the user tokens the tenant declares, by name.
 	Tokens map[string]CredentialKind
+	// Texts are the tenant's own texts of the messages a person reads.
+	Texts Texts
 }
 
 // Kinds returns every credential kind of this tenant: the AI logins and its tokens.
 func (c Command) Kinds() map[string]CredentialKind {
-	kinds := Builtins()
+	kinds := Builtins(c.Texts)
 	for name, kind := range c.Tokens {
 		kinds[name] = kind
 	}

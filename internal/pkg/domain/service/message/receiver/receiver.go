@@ -84,7 +84,7 @@ func (r *receiver) Receive(ctx context.Context, request entity.ChatRequest) enti
 		return r.sync()
 	case "", entity.TokenCommand, entity.IACommand, entity.ModelCommand:
 	default:
-		return entity.Reply{Text: NoCommands}
+		return entity.Reply{Text: r.say(entity.MsgNoCommands, "usage", r.say(entity.MsgUsage))}
 	}
 	if request.Command == "" && request.Direct {
 		if ia, code, ok := r.loginCode(request.Question); ok {
@@ -99,7 +99,7 @@ func (r *receiver) Receive(ctx context.Context, request entity.ChatRequest) enti
 	reply, err := r.route(ctx, request)
 	if err != nil {
 		log.FromContext(ctx).WithError(err).Errorf("credential lookup failed")
-		return entity.Reply{Text: "I could not read your credentials: " + err.Error()}
+		return entity.Reply{Text: r.say(entity.MsgCredentialsFailed, "error", err.Error())}
 	}
 	return reply
 }
@@ -134,18 +134,19 @@ func (r *receiver) route(ctx context.Context, request entity.ChatRequest) (entit
 	}
 	if len(missing) > 0 {
 		if !request.Direct {
-			return entity.Reply{Text: welcomeInSpace(missing)}, nil
+			return entity.Reply{Text: r.say(entity.MsgWelcomeInSpace, "kinds", strings.Join(missing, ", "),
+				"private_only", r.say(entity.MsgPrivateOnly))}, nil
 		}
 		return r.welcome(ctx, request.User, missing)
 	}
 	uploads, unreadable := split(request.Attachments)
 	if request.Question == "" && len(uploads) == 0 {
 		if len(unreadable) > 0 {
-			return entity.Reply{Text: driveNote(unreadable)}, nil
+			return entity.Reply{Text: r.driveNote(unreadable)}, nil
 		}
-		return entity.Reply{Text: Usage}, nil
+		return entity.Reply{Text: r.say(entity.MsgUsage)}, nil
 	}
-	return entity.Reply{Text: "...", Followup: r.answer(request, command, env, about)}, nil
+	return entity.Reply{Text: r.say(entity.MsgWorking), Followup: r.answer(request, command, env, about)}, nil
 }
 
 // get returns the kind token of user and whether it was saved.
@@ -201,11 +202,11 @@ func (r *receiver) answer(request entity.ChatRequest, command entity.Command,
 		})
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("agent failed")
-			return r.update(ctx, message, entity.Update{Text: "I could not answer: " + err.Error()}, err)
+			return r.update(ctx, message, entity.Update{Text: r.say(entity.MsgAnswerFailed, "error", err.Error())}, err)
 		}
 		text := reply.Text
 		if len(unreadable) > 0 {
-			text += "\n\n" + driveNote(unreadable)
+			text += "\n\n" + r.driveNote(unreadable)
 		}
 		links, failed := r.links(ctx, request.User, reply.Files)
 		if len(failed) > 0 {
@@ -264,7 +265,7 @@ func (r *receiver) links(ctx context.Context, user string, files []entity.File) 
 		}
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("file publish failed")
-			lines = append(lines, fmt.Sprintf(FileFailed, file.Name))
+			lines = append(lines, r.say(entity.MsgFileFailed, "name", file.Name))
 			continue
 		}
 		links = append(links, entity.FileLink{Name: file.Name, Link: link})
@@ -279,13 +280,13 @@ func (r *receiver) download(ctx context.Context, message string, uploads []entit
 	files := make([]entity.File, 0, len(uploads))
 	for i, item := range uploads {
 		var content []byte
-		err := errors.NewServiceUnavailable(nil, NoMedia)
+		err := errors.NewServiceUnavailable(nil, r.say(entity.MsgNoMedia))
 		if r.Media != nil {
 			content, err = r.Media.Download(ctx, item.Resource)
 		}
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("attachment download failed")
-			text := fmt.Sprintf("I could not download the attachment %s: %s", item.Name, err.Error())
+			text := r.say(entity.MsgDownloadFailed, "name", item.Name, "error", err.Error())
 			return nil, r.update(ctx, message, entity.Update{Text: text}, err)
 		}
 		files = append(files, entity.File{Name: names[i], Content: content})
@@ -317,34 +318,34 @@ func (r *receiver) session(ctx context.Context, request entity.ChatRequest, ia s
 // sync is /sync: refresh the marketplace now and say which commit is loaded.
 func (r *receiver) sync() entity.Reply {
 	if r.Plugins == nil {
-		return entity.Reply{Text: NoSync}
+		return entity.Reply{Text: r.say(entity.MsgNoSync)}
 	}
-	return entity.Reply{Text: "Refreshing the marketplace...", Followup: func(ctx context.Context, message string) error {
+	return entity.Reply{Text: r.say(entity.MsgSyncing), Followup: func(ctx context.Context, message string) error {
 		commit, err := r.Plugins.Refresh(ctx)
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("marketplace sync failed")
 			return r.update(ctx, message,
-				entity.Update{Text: "I could not refresh the marketplace: " + err.Error()}, err)
+				entity.Update{Text: r.say(entity.MsgSyncFailed, "error", err.Error())}, err)
 		}
 		if len(commit) > 8 {
 			commit = commit[:8]
 		}
-		return r.Replier.Update(ctx, message, entity.Update{Text: "Marketplace updated: " + commit + "."})
+		return r.Replier.Update(ctx, message, entity.Update{Text: r.say(entity.MsgSynced, "commit", commit)})
 	}}
 }
 
 // close is /new: a thread is its own subject; in a direct message, forget it.
 func (r *receiver) close(ctx context.Context, request entity.ChatRequest) entity.Reply {
 	if request.Thread != "" {
-		return entity.Reply{Text: ThreadSubject}
+		return entity.Reply{Text: r.say(entity.MsgThreadSubject)}
 	}
 	if r.Conversations != nil {
 		if err := r.Conversations.Drop(ctx, request.User, DirectSubject); err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("history drop failed")
-			return entity.Reply{Text: "I could not close the subject: " + err.Error()}
+			return entity.Reply{Text: r.say(entity.MsgCloseFailed, "error", err.Error())}
 		}
 	}
-	return entity.Reply{Text: Closed}
+	return entity.Reply{Text: r.say(entity.MsgClosed)}
 }
 
 // lookup returns the user's saved credentials as env vars, the required kinds still missing
@@ -386,13 +387,13 @@ func (r *receiver) lookup(ctx context.Context, request entity.ChatRequest, keys 
 	}
 	if !request.Direct {
 		// A guide posted here would be seen by everyone.
-		return env, missing, contextOf(uses, absent, "", false), nil
+		return env, missing, r.contextOf(uses, absent, "", false), nil
 	}
 	guides, _, err := r.guides(ctx, request.User, absent)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	return env, missing, contextOf(uses, absent, guides, true), nil
+	return env, missing, r.contextOf(uses, absent, guides, true), nil
 }
 
 // token is /token <kind> <value>: save a pasted token, or teach how to make it.
@@ -406,9 +407,9 @@ func (r *receiver) token(ctx context.Context, request entity.ChatRequest) (entit
 	if !request.Direct {
 		// Never teach nor ask for a token where other people read it.
 		if token != "" {
-			return entity.Reply{Text: Leaked + " " + PrivateOnly}, nil
+			return entity.Reply{Text: r.say(entity.MsgLeaked, "private_only", r.say(entity.MsgPrivateOnly))}, nil
 		}
-		return entity.Reply{Text: PrivateOnly}, nil
+		return entity.Reply{Text: r.say(entity.MsgPrivateOnly)}, nil
 	}
 	kind, known := r.kinds[name]
 	if !known {
@@ -416,14 +417,14 @@ func (r *receiver) token(ctx context.Context, request entity.ChatRequest) (entit
 	}
 	if kind.OAuth != nil {
 		if r.Authorizer == nil {
-			return entity.Reply{Text: fmt.Sprintf(NoOAuth, name)}, nil
+			return entity.Reply{Text: r.say(entity.MsgNoOAuth, "kind", name)}, nil
 		}
 		guide, _, err := r.guides(ctx, request.User, []string{name})
 		if err != nil {
 			return entity.Reply{}, err
 		}
 		if token != "" {
-			guide = fmt.Sprintf(NotPasted, name) + "\n\n" + guide
+			guide = r.say(entity.MsgNotPasted, "kind", name, "guide", guide)
 		}
 		return entity.Reply{Text: guide}, nil
 	}
@@ -436,16 +437,16 @@ func (r *receiver) token(ctx context.Context, request entity.ChatRequest) (entit
 	}
 	if problem := kind.Problem(token); problem != "" {
 		guide, buttons, err := r.guides(ctx, request.User, []string{name})
-		text := fmt.Sprintf("I did not save your %s token: %s\n\n", name, problem) + guide
+		text := r.say(entity.MsgTokenRejected, "kind", name, "problem", problem, "guide", guide)
 		return entity.Reply{Text: text, Buttons: buttons}, err
 	}
-	return entity.Reply{Text: fmt.Sprintf("Saving your %s token...", name), Followup: func(ctx context.Context, message string) error {
+	return entity.Reply{Text: r.say(entity.MsgTokenSaving, "kind", name), Followup: func(ctx context.Context, message string) error {
 		if err := r.Credentials.Save(ctx, request.User, name, token); err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("credential save failed")
-			text := fmt.Sprintf("I could not save your %s token: %s", name, err.Error())
+			text := r.say(entity.MsgTokenSaveFailed, "kind", name, "error", err.Error())
 			return r.update(ctx, message, entity.Update{Text: text}, err)
 		}
-		text := fmt.Sprintf("Your %s token is saved. %s", name, Usage)
+		text := r.say(entity.MsgTokenSaved, "kind", name, "usage", r.say(entity.MsgUsage))
 		return r.Replier.Update(ctx, message, entity.Update{Text: text})
 	}}, nil
 }
@@ -528,7 +529,7 @@ func (r *receiver) ia(ctx context.Context, request entity.ChatRequest) (entity.R
 				current = entity.IAs[0]
 			}
 		}
-		return entity.Reply{Text: entity.IAHelp(current, !picked)}, nil
+		return entity.Reply{Text: entity.IAHelp(r.Command.Texts, current, !picked)}, nil
 	}
 	name := ia.Name
 	if _, saved, err := r.get(ctx, request.User, ia.Credential); err != nil || !saved {
@@ -536,22 +537,22 @@ func (r *receiver) ia(ctx context.Context, request entity.ChatRequest) (entity.R
 			return entity.Reply{}, err
 		}
 		if !request.Direct {
-			return entity.Reply{Text: fmt.Sprintf("To use %s, first add the %s token. %s",
-				name, ia.Credential, PrivateOnly)}, nil
+			return entity.Reply{Text: r.say(entity.MsgIANeedsTokenInSpace, "ia", name, "kind", ia.Credential,
+				"private_only", r.say(entity.MsgPrivateOnly))}, nil
 		}
 		names, err := r.unsaved(ctx, request.User, ia.Needs)
 		if err != nil {
 			return entity.Reply{}, err
 		}
 		guide, buttons, err := r.guides(ctx, request.User, append(names, ia.Credential))
-		return entity.Reply{Text: fmt.Sprintf("To use %s, first add:\n\n%s", name, guide), Buttons: buttons}, err
+		return entity.Reply{Text: r.say(entity.MsgIANeedsToken, "ia", name, "guides", guide), Buttons: buttons}, err
 	}
-	return entity.Reply{Text: fmt.Sprintf("Saving the AI %s...", name), Followup: func(ctx context.Context, message string) error {
+	return entity.Reply{Text: r.say(entity.MsgIASaving, "ia", name), Followup: func(ctx context.Context, message string) error {
 		if err := r.Credentials.Save(ctx, request.User, entity.IAKind, name); err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("ia save failed")
-			return r.update(ctx, message, entity.Update{Text: "I could not save the AI: " + err.Error()}, err)
+			return r.update(ctx, message, entity.Update{Text: r.say(entity.MsgIASaveFailed, "error", err.Error())}, err)
 		}
-		return r.Replier.Update(ctx, message, entity.Update{Text: fmt.Sprintf("Done: I answer you with %s.", name)})
+		return r.Replier.Update(ctx, message, entity.Update{Text: r.say(entity.MsgIASaved, "ia", name)})
 	}}, nil
 }
 
@@ -568,8 +569,7 @@ func (r *receiver) model(ctx context.Context, request entity.ChatRequest) (entit
 	model, ok := entity.PickModel(request.Question, ia)
 	if !ok {
 		if other, owned := entity.ModelOwner(request.Question); owned {
-			return entity.Reply{Text: fmt.Sprintf("%s belongs to %s: send /%s %s first.",
-				model, other.Name, entity.IACommand, other.Name)}, nil
+			return entity.Reply{Text: r.say(entity.MsgModelOfOtherIA, "model", model, "ia", other.Name)}, nil
 		}
 		saved, picked, err := r.userModel(ctx, request.User, ia)
 		if err != nil {
@@ -578,14 +578,14 @@ func (r *receiver) model(ctx context.Context, request entity.ChatRequest) (entit
 		if !picked {
 			saved = r.Command.Models[ia.Name]
 		}
-		return entity.Reply{Text: entity.ModelHelp(saved, !picked, ia)}, nil
+		return entity.Reply{Text: entity.ModelHelp(r.Command.Texts, saved, !picked, ia)}, nil
 	}
-	return entity.Reply{Text: fmt.Sprintf("Saving the model %s...", model), Followup: func(ctx context.Context, message string) error {
+	return entity.Reply{Text: r.say(entity.MsgModelSaving, "model", model), Followup: func(ctx context.Context, message string) error {
 		if err := r.Credentials.Save(ctx, request.User, entity.ModelKind, model); err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("model save failed")
-			return r.update(ctx, message, entity.Update{Text: "I could not save the model: " + err.Error()}, err)
+			return r.update(ctx, message, entity.Update{Text: r.say(entity.MsgModelSaveFailed, "error", err.Error())}, err)
 		}
-		return r.Replier.Update(ctx, message, entity.Update{Text: fmt.Sprintf("Done: I answer you with %s.", model)})
+		return r.Replier.Update(ctx, message, entity.Update{Text: r.say(entity.MsgModelSaved, "model", model)})
 	}}, nil
 }
 
@@ -598,7 +598,7 @@ func (r *receiver) tokenHelp(ctx context.Context, user string) (entity.Reply, er
 
 func (r *receiver) welcome(ctx context.Context, user string, names []string) (entity.Reply, error) {
 	guides, buttons, err := r.guides(ctx, user, names)
-	text := "Hi! " + OwnAccount + " Before I answer, you still need to add:\n\n" + guides
+	text := r.say(entity.MsgWelcome, "guides", guides)
 	return entity.Reply{Text: text, Buttons: buttons}, err
 }
 
@@ -632,7 +632,7 @@ func (r *receiver) guides(ctx context.Context, user string, names []string) (str
 	}
 	var guides []string
 	if len(logins) > 0 {
-		guides = append(guides, strings.Join(logins, "\n"), PasteCode)
+		guides = append(guides, strings.Join(logins, "\n"), r.say(entity.MsgPasteCode))
 	}
 	return strings.Join(append(guides, others...), "\n\n"), buttons, nil
 }
@@ -647,7 +647,7 @@ func (r *receiver) kind(ctx context.Context, user, name string) (entity.Credenti
 	if err != nil {
 		return entity.CredentialKind{}, err
 	}
-	login := entity.GeminiLogin(project)
+	login := entity.GeminiLogin(r.Command.Texts, project)
 	kind.Steps = login.Steps
 	return kind, nil
 }
@@ -665,14 +665,14 @@ func (r *receiver) loginCode(text string) (string, string, bool) {
 
 // login trades the pasted code for the name login, saves it and answers with it from now on.
 func (r *receiver) login(request entity.ChatRequest, name, code string) entity.Reply {
-	return entity.Reply{Text: fmt.Sprintf("Signing in to %s...", name), Followup: func(ctx context.Context, message string) error {
+	return entity.Reply{Text: r.say(entity.MsgSigningIn, "ia", name), Followup: func(ctx context.Context, message string) error {
 		token, err := r.Logins[name].Exchange(ctx, request.User, code)
 		if errors.IsUnauthorized(err) {
 			guide, buttons, err2 := r.guides(ctx, request.User, []string{name})
 			if err2 != nil {
 				return err2
 			}
-			text := fmt.Sprintf("I did not sign in to %s: %s.\n\n%s", name, err.Error(), guide)
+			text := r.say(entity.MsgSignInRefused, "ia", name, "error", err.Error(), "guides", guide)
 			return r.Replier.Update(ctx, message, entity.Update{Text: text, Buttons: buttons})
 		}
 		if err == nil {
@@ -683,10 +683,10 @@ func (r *receiver) login(request entity.ChatRequest, name, code string) entity.R
 		}
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("login failed")
-			text := fmt.Sprintf("I could not sign in to %s: %s", name, err.Error())
+			text := r.say(entity.MsgSignInFailed, "ia", name, "error", err.Error())
 			return r.update(ctx, message, entity.Update{Text: text}, err)
 		}
-		return r.Replier.Update(ctx, message, entity.Update{Text: fmt.Sprintf("Done: %s is connected. Send your question.", name)})
+		return r.Replier.Update(ctx, message, entity.Update{Text: r.say(entity.MsgSignedIn, "ia", name)})
 	}}
 }
 
@@ -709,11 +709,6 @@ func split(items []entity.Attachment) (uploads, unreadable []entity.Attachment) 
 	return uploads, unreadable
 }
 
-func welcomeInSpace(names []string) string {
-	return fmt.Sprintf("Hi! %s Before I answer, you still need to add: %s. %s",
-		OwnAccount, strings.Join(names, ", "), PrivateOnly)
-}
-
 func withSent(about string, sent []string) string {
 	if len(sent) == 0 {
 		return about
@@ -730,7 +725,7 @@ func withSent(about string, sent []string) string {
 	return about + "\n\n" + told
 }
 
-func contextOf(uses, absent []string, guides string, private bool) string {
+func (r *receiver) contextOf(uses, absent []string, guides string, private bool) string {
 	var parts []string
 	if len(uses) > 0 {
 		lines := make([]string, len(uses))
@@ -745,7 +740,7 @@ func contextOf(uses, absent []string, guides string, private bool) string {
 			" is in a space with other people: never ask for nor teach a token here."+
 			" If the question needs one of them, do not try without it nor answer"+
 			" from memory: answer only with this sentence, copied as is: ", strings.Join(absent, ", "))+
-			PrivateOnly)
+			r.say(entity.MsgPrivateOnly))
 	case len(absent) > 0:
 		parts = append(parts, fmt.Sprintf("The person has not added yet: %s. If the question needs"+
 			" one of them, do not try without it nor answer from memory: answer only"+
@@ -772,15 +767,15 @@ func fileNames(items []entity.Attachment) []string {
 	return names
 }
 
-func driveNote(items []entity.Attachment) string {
+func (r *receiver) driveNote(items []entity.Attachment) string {
 	names := make([]string, len(items))
 	for i, item := range items {
 		names[i] = item.Name
 		if names[i] == "" {
-			names[i] = "the attachment"
+			names[i] = r.say(entity.MsgAttachmentName)
 		}
 	}
-	return fmt.Sprintf(DriveUnsupported, strings.Join(names, ", "))
+	return r.say(entity.MsgDriveUnsupported, "names", strings.Join(names, ", "))
 }
 
 // credentialEnv adds the env vars one saved credential gives a question: the token, plus the
@@ -790,4 +785,9 @@ func credentialEnv(env map[string]string, kind entity.CredentialKind, token, use
 	if kind.EmailEnv != "" {
 		env[kind.EmailEnv] = user
 	}
+}
+
+// say returns the tenant's text of the message id; values are name, value pairs.
+func (r *receiver) say(id string, values ...string) string {
+	return r.Command.Texts.Say(id, values...)
 }

@@ -1,7 +1,6 @@
 package entity
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -61,14 +60,13 @@ func PickIA(text string) (IA, bool) {
 	return FindIA(strings.ToLower(strings.TrimSpace(text)))
 }
 
-// IAHelp tells the user's AI and how to change it.
-func IAHelp(current IA, isDefault bool) string {
+// IAHelp tells the user's AI and how to change it, in t.
+func IAHelp(t Texts, current IA, isDefault bool) string {
 	names := make([]string, 0, len(IAs))
 	for _, ia := range IAs {
 		names = append(names, ia.Name)
 	}
-	return fmt.Sprintf("Your AI: %s%s. To switch, send /%s and the name: %s.",
-		current.Name, mark(isDefault), IACommand, either(names))
+	return t.Say(MsgIAHelp, "ia", current.Name, "default", mark(t, isDefault), "names", t.Either(names))
 }
 
 // ModelCommand is the slash command that switches the user's model.
@@ -104,21 +102,14 @@ func ModelOwner(text string) (IA, bool) {
 	return IA{}, false
 }
 
-// ModelHelp tells the user's model and how to change it, among the models of ia.
-func ModelHelp(current string, isDefault bool, ia IA) string {
-	return fmt.Sprintf("Your model: %s%s. To switch, send /%s and the name: %s.",
-		current, mark(isDefault), ModelCommand, either(ia.Models))
+// ModelHelp tells the user's model and how to change it, among the models of ia, in t.
+func ModelHelp(t Texts, current string, isDefault bool, ia IA) string {
+	return t.Say(MsgModelHelp, "model", current, "default", mark(t, isDefault), "names", t.Either(ia.Models))
 }
 
-func mark(isDefault bool) string {
+func mark(t Texts, isDefault bool) string {
 	if isDefault {
-		return " (default)"
+		return t.Say(MsgDefaultMark)
 	}
 	return ""
-}
-
-// either joins names as "a, b or c".
-func either(names []string) string {
-	last := len(names) - 1
-	return strings.Join(names[:last], ", ") + " or " + names[last]
 }
