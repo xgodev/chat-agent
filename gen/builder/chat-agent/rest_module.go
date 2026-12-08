@@ -14,6 +14,7 @@ import (
 	echorecover "github.com/xgodev/boost/factory/contrib/labstack/echo/v4/plugins/native/recover"
 	echorequestid "github.com/xgodev/boost/factory/contrib/labstack/echo/v4/plugins/native/requestid"
 	echofx "github.com/xgodev/boost/fx/modules/factory/contrib/labstack/echo/v4"
+	gen_avatar_840858bf "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/avatar"
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
 	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
@@ -46,16 +47,17 @@ func RestModule() fx.Option {
 				}
 			}),
 			gen_event_db8e1835.NewModule(),
+			gen_avatar_840858bf.NewModule(),
 			gen_mcp_13f5b1af.NewModule(),
 			gen_oauth_7b7892d3.NewModule(),
 			gen_webhook_ecdb2844.NewModule(),
-			fx.Invoke(func(srv *boostecho.Server, h0 *src_event_db8e1835.Handler, h1 *src_mcp_13f5b1af.Handler, h2 *src_oauth_7b7892d3.Handler, h3 *src_webhook_ecdb2844.Handler) {
+			fx.Invoke(func(srv *boostecho.Server, h0 *src_event_db8e1835.Handler, h1 *src_avatar_840858bf.Handler, h2 *src_mcp_13f5b1af.Handler, h3 *src_oauth_7b7892d3.Handler, h4 *src_webhook_ecdb2844.Handler) {
 				srv.Add("POST", "/", h0.Receive)
-				srv.Add("GET", "/bot.png", src_avatar_840858bf.Avatar)
+				srv.Add("GET", "/bot.png", h1.Avatar)
 				srv.Add("GET", "/healthz", src_health_da6f74eb.Healthz)
-				srv.Add("POST", "/mcp/:server", h1.Serve)
-				srv.Add("GET", "/oauth/callback", h2.Callback)
-				srv.Add("POST", "/webhook", h3.Send)
+				srv.Add("POST", "/mcp/:server", h2.Serve)
+				srv.Add("GET", "/oauth/callback", h3.Callback)
+				srv.Add("POST", "/webhook", h4.Send)
 			}),
 		)
 	})

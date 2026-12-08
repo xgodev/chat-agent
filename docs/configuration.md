@@ -49,6 +49,7 @@ chart does).
 | `CLIENT_LOGIN_AI_GEMINI__CLIENT` | — | OAuth client id of the Gemini CLI (an installed app); empty: no Gemini login |
 | `CLIENT_LOGIN_AI_GEMINI__SECRET` | — | The public client secret shipped inside the Gemini CLI |
 | `CHAT_AGENT_AGENT_HOME` | `/home/agent` | `HOME` of the agent user (read by `claude-agent`; no `INTERNAL_PKG_` prefix) |
+| `INTERNAL_APP_CHAT__AGENT_REST_HANDLER_AVATAR_FILE` | — | Image served at `GET /bot.png`, the Chat app avatar (PNG, JPEG, GIF or WebP); empty: the avatar built into the bot. A path that cannot be read stops the bot at startup (full name, no `INTERNAL_PKG_` prefix) |
 
 ### Google Cloud and Google Chat
 
