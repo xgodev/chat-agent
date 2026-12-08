@@ -179,7 +179,9 @@ func TestFailures(t *testing.T) {
 	assert.Contains(t, stderr.String(), "agent-session: ")
 
 	unreadable := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(unreadable, "x"), []byte("x"), 0o000))
+	require.NoError(t, os.WriteFile(filepath.Join(unreadable, "x"), []byte("x"), 0o644))
+	readFile = func(string) ([]byte, error) { return nil, os.ErrPermission }
+	t.Cleanup(func() { readFile = os.ReadFile })
 	for _, attachments := range []string{"/nonexistent", unreadable} {
 		assert.Equal(t, 1, Process{CLI: "/bin/true", Stderr: io.Discard}.Run(nil, map[string]string{AttachmentsEnv: attachments}))
 	}

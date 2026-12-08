@@ -33,6 +33,9 @@ var defaultInstructions string
 
 var geminiUserSettings = `{"security": {"auth": {"selectedType": "oauth-personal"}}}`
 
+// readFile reads an attachment; tests replace it to fail a read whatever the file mode.
+var readFile = os.ReadFile
+
 // Instructions returns the bot's instructions: the file at path (the marketplace's copy) when
 // it can be read, else the program's own. Read on every question, so a new marketplace commit
 // changes the next question without a new image.
@@ -320,7 +323,7 @@ func walk(from, to string) error {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		content, err := os.ReadFile(path)
+		content, err := readFile(path)
 		if err != nil {
 			return err
 		}
