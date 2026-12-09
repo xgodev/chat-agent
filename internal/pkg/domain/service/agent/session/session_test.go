@@ -3,6 +3,8 @@ package session
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 )
 
 // script writes an executable shell script and returns its path.
@@ -56,7 +60,7 @@ func TestClaude(t *testing.T) {
 	code := Process{CLI: script(t, claudeCLI), Stdout: io.Discard, Stderr: &stderr}.Run([]string{"-p", "x"}, map[string]string{
 		"OUT": out, "HOME": home, "PATH": os.Getenv("PATH"),
 		"CHAT_AGENT_PLUGIN_TOKEN": "secret", "INTERNAL_PKG_DOMAIN_SERVICE_MARKETPLACE_LOADER_TOKEN": "secret",
-		"BOOST_FACTORY_ECHO_PORT": "8080", GCPEnv: `{"type": "x"}`, "GITLAB_TOKEN": "g", "BITBUCKET_TOKEN": "b",
+		"BOOST_FACTORY_ECHO_PORT": "8080", proxy.URLEnv: "http://127.0.0.1:1/credentials", proxy.TokenEnv: "q",
 		SessionDirEnv: handoff, SessionIDEnv: "s1", InstructionsFileEnv: instructions, QuestionEnv: "why?",
 		AttachmentsEnv: attachments,
 	})
@@ -71,11 +75,9 @@ func TestClaude(t *testing.T) {
 	assert.NotContains(t, env, "CHAT_AGENT_")
 	assert.NotContains(t, env, "INTERNAL_PKG_")
 	assert.NotContains(t, env, "BOOST_")
-	assert.Contains(t, env, "GOOGLE_APPLICATION_CREDENTIALS=")
-	assert.Contains(t, env, "GIT_CONFIG_COUNT=2")
-	assert.Contains(t, env, `GIT_CONFIG_VALUE_0=!f() { test "$1" = get && printf 'username=oauth2\npassword=%s\n' "$GITLAB_TOKEN"; }; f`)
-	assert.Contains(t, env, "GIT_CONFIG_KEY_1=credential.https://bitbucket.org.helper")
-	assert.Contains(t, env, "GIT_TERMINAL_PROMPT=0")
+	assert.NotContains(t, env, "GOOGLE_APPLICATION_CREDENTIALS=")
+	assert.Contains(t, env, "KUBECONFIG=")
+	assert.Contains(t, env, "CLOUDSDK_CONFIG=")
 	entries, _ := os.ReadDir(filepath.Join(home, ".claude", "projects"))
 	assert.Empty(t, entries)
 }
@@ -128,16 +130,35 @@ func TestGeminiFromPath(t *testing.T) {
 	assert.Equal(t, "{}", read(t, filepath.Join(out, "s")))
 }
 
-func TestClaudeFromPathAndGKE(t *testing.T) {
-	bin, out, plugin := t.TempDir(), t.TempDir(), t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\ncat $(dirname $GOOGLE_APPLICATION_CREDENTIALS)/bin/gke-gcloud-auth-plugin > $OUT/gke\n"), 0o755)) //nolint:gosec // reason: test CLI
-	require.NoError(t, os.WriteFile(filepath.Join(plugin, gkePlugin), []byte(""), 0o755))                                                                                              //nolint:gosec // reason: test plugin
-	t.Setenv("PATH", plugin+":"+os.Getenv("PATH"))
+func TestClaudeFromPathAndGCP(t *testing.T) {
+	bin, out, tools := t.TempDir(), t.TempDir(), t.TempDir()
+	proxied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer it's q" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, r.URL.Path)
+	}))
+	defer proxied.Close()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\ngke-gcloud-auth-plugin > $OUT/gke\ngcloud a 'b c' > $OUT/gcloud\n"), 0o755)) //nolint:gosec // reason: test CLI
+	require.NoError(t, os.WriteFile(filepath.Join(tools, gcloud), []byte("#!/bin/sh\necho \"$@\"\ncat $CLOUDSDK_AUTH_ACCESS_TOKEN_FILE\n"), 0o755))               //nolint:gosec // reason: test gcloud
 	code := Process{Stdout: io.Discard, Stderr: io.Discard}.Run(nil, map[string]string{
-		"OUT": out, "PATH": bin + ":/bin:/usr/bin", GCPEnv: "{}", "HOME": t.TempDir(),
+		"OUT": out, "PATH": bin + ":" + tools + ":" + os.Getenv("PATH"), "HOME": t.TempDir(),
+		proxy.URLEnv: proxied.URL + "/credentials", proxy.TokenEnv: "it's q",
 	})
 	assert.Equal(t, 0, code)
-	assert.Contains(t, read(t, filepath.Join(out, "gke")), "--use_application_default_credentials")
+	assert.Equal(t, proxy.GCPKubernetesPath, strings.TrimPrefix(read(t, filepath.Join(out, "gke")), "/credentials"))
+	assert.Equal(t, "a b c\n/credentials"+proxy.GCPTokenPath, read(t, filepath.Join(out, "gcloud")))
+}
+
+func TestGCPWithoutGcloud(t *testing.T) {
+	secrets := t.TempDir()
+	f := &files{}
+	env := gcpEnv(f, "http://proxy", "q", secrets, t.TempDir())
+	require.NoError(t, f.err)
+	assert.NotContains(t, env, "CLOUDSDK_AUTH_ACCESS_TOKEN_FILE")
+	assert.FileExists(t, filepath.Join(secrets, "bin", gkePlugin))
+	assert.NoFileExists(t, filepath.Join(secrets, "bin", gcloud))
 }
 
 func TestStop(t *testing.T) {

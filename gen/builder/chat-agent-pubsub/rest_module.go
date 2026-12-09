@@ -14,7 +14,9 @@ import (
 	echorecover "github.com/xgodev/boost/factory/contrib/labstack/echo/v4/plugins/native/recover"
 	echorequestid "github.com/xgodev/boost/factory/contrib/labstack/echo/v4/plugins/native/requestid"
 	echofx "github.com/xgodev/boost/fx/modules/factory/contrib/labstack/echo/v4"
+	gen_credentials_e1f40bac "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/rest/handler/credentials"
 	gen_mcp_4ada6225 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/rest/handler/mcp"
+	src_credentials_e1f40bac "github.com/xgodev/chat-agent/internal/app/chat-agent-pubsub/rest/handler/credentials"
 	src_health_ca7b4975 "github.com/xgodev/chat-agent/internal/app/chat-agent-pubsub/rest/handler/health"
 	src_mcp_4ada6225 "github.com/xgodev/chat-agent/internal/app/chat-agent-pubsub/rest/handler/mcp"
 )
@@ -38,10 +40,15 @@ func RestModule() fx.Option {
 					echohealth.Register,
 				}
 			}),
+			gen_credentials_e1f40bac.NewModule(),
 			gen_mcp_4ada6225.NewModule(),
-			fx.Invoke(func(srv *boostecho.Server, h0 *src_mcp_4ada6225.Handler) {
+			fx.Invoke(func(srv *boostecho.Server, h0 *src_credentials_e1f40bac.Handler, h1 *src_mcp_4ada6225.Handler) {
+				srv.Add("GET", "/credentials/gcp/kubernetes", h0.Kubernetes)
+				srv.Add("GET", "/credentials/gcp/token", h0.Token)
+				srv.Add("GET", "/credentials/git/:host/*", h0.Git)
+				srv.Add("POST", "/credentials/git/:host/*", h0.Git)
 				srv.Add("GET", "/healthz", src_health_ca7b4975.Healthz)
-				srv.Add("POST", "/mcp/:server", h0.Serve)
+				srv.Add("POST", "/mcp/:server", h1.Serve)
 			}),
 		)
 	})

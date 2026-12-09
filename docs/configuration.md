@@ -46,6 +46,8 @@ chart does).
 | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; empty: no browser |
 | `CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM` | — (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question; empty echoes the question (local mode) |
 | `DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL` | `http://127.0.0.1:8080/mcp` | The bot's MCP door (chat, docs, learning) as the agent's CLI reaches it |
+| `DOMAIN_SERVICE_AGENT_PROXY_URL` | `http://127.0.0.1:8080/credentials` | The bot's credential proxy as the agent's git, gcloud and kubectl reach it |
+| `CLIENT_LOGIN_GCP_TOKEN__URL` | `https://oauth2.googleapis.com/token` | Google's token endpoint, the only one a person's Google Cloud login is sent to |
 | `DOMAIN_SERVICE_WEBHOOK_COMMAND_PUBLIC__URL` | `http://localhost:8080` | Public base URL of the bot, in the webhook URL the bot gives out |
 | `DOMAIN_SERVICE_CREDENTIAL_OAUTH_PUBLIC__URL` | — | Public base URL of the OAuth callback (`<url>/oauth/callback`). Empty: the `oauth` tokens are off |
 | `CLIENT_LOGIN_AI_GEMINI__CLIENT` | — | OAuth client id of the Gemini CLI (an installed app); empty: no Gemini login |
@@ -185,11 +187,10 @@ Cloud project that Gemini answers run on (see [usage](usage.md)).
 Variables the agent session gives meaning to:
 
 - `CHAT_AGENT_GCP_CREDENTIALS`: the JSON that `gcloud auth application-default login`
-  writes. The session writes it to a file of its own and points
-  `GOOGLE_APPLICATION_CREDENTIALS`, gcloud (own config dir) and kubectl (own kubeconfig,
-  `gke-gcloud-auth-plugin` with application default credentials) at it.
-- `GITLAB_TOKEN` and `BITBUCKET_TOKEN`: git gets a credential helper for
-  `https://gitlab.com` and `https://bitbucket.org` that answers with that token.
+  writes (`authorized_user`). It stays in the bot; gcloud (own config dir) and kubectl (own
+  kubeconfig, `gke-gcloud-auth-plugin`) get short-lived access tokens made from it.
+- `GITLAB_TOKEN` and `BITBUCKET_TOKEN`: they stay in the bot; git reaches
+  `https://gitlab.com` and `https://bitbucket.org` through the bot, which adds the token.
 
 Any other `env` is just an environment variable that skills and tools can read.
 
@@ -540,11 +541,13 @@ Set these with it:
 | `INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION` | `web` |
 | `INTERNAL_PKG_DOMAIN_REPOSITORY_WEB_IMPLEMENTATION` | `gcs` (the bucket of `CLIENT_GOOGLE_BUCKET`) or `memory` |
 | `INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL` | `http://127.0.0.1:<that port>/mcp` |
+| `INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_URL` | `http://127.0.0.1:<that port>/credentials` |
 
 ### Login
 
 Every route but the page itself, `/healthz`, `/bot.png`, `/oauth/callback`, `/webhook` and
-`/mcp/<server>` needs a login. The logins are boost's echo login methods, each off until its
+`/mcp/<server>` needs a login; neither do the agent's `/credentials/...` routes, which check
+the question's own token. The logins are boost's echo login methods, each off until its
 `enabled` is `true`; turn on one or more (in the chart, `chat.env` and `chat.secretEnv`). The
 person is the login's email (its subject when it has none), lower-cased: the same person as
 in Google Chat, with the same tokens.

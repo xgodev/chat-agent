@@ -42,8 +42,8 @@ implementation of the same interface, chosen by config ([adapters](configuration
    2. The subject's saved session is loaded (see [subjects](#subjects)).
    3. What the bot posted in that chat outside an answer (`send_message`, webhook)
       since the last question is added to the agent's context.
-   4. The agent runs as a CLI process with the person's tokens as environment
-      variables (see [agent process](#agent-process)).
+   4. The agent runs as a CLI process; the person's git and Google Cloud logins stay in
+      the bot, which adds them to the agent's calls (see [agent process](#agent-process)).
    5. The `...` message is replaced with the answer, its images (up to 4 PNGs, 5 MB
       each) and links to its files (up to 20 MB each, signed for 7 days).
    6. The new session is saved under the subject.
@@ -77,9 +77,14 @@ which switches to the `agent` user and runs `agent-session`.
    - the instructions file (`CLAUDE.md` or `GEMINI.md`, see
      [configuration](configuration.md#instructions));
    - the attached files, under `attachments/`.
-3. Sets up the person's tokens: `CHAT_AGENT_GCP_CREDENTIALS` becomes a gcloud, kubectl
-   and application default credentials setup of the question's own; `GITLAB_TOKEN` and
-   `BITBUCKET_TOKEN` become git credential helpers.
+3. Sets up the person's logins through the bot's credential proxy
+   (`DOMAIN_SERVICE_AGENT_PROXY_URL`, `/credentials` on the pod's own port). The bot takes
+   `GITLAB_TOKEN`, `BITBUCKET_TOKEN` and `CHAT_AGENT_GCP_CREDENTIALS` out of the question's
+   environment and keeps them while the question runs; the agent gets only a random token of
+   that question. Git reaches `https://gitlab.com` and `https://bitbucket.org` through the
+   proxy, which adds the person's token. gcloud and kubectl (`gke-gcloud-auth-plugin`), with
+   a config dir and a kubeconfig of the question's own, ask the proxy for a short-lived
+   access token made from the person's login; the refresh token never leaves the bot.
 4. Puts the saved transcript where the CLI resumes from.
 5. Runs the CLI, then hands the new transcript back to the bot and deletes the folder.
 
@@ -119,6 +124,9 @@ The Gemini answerer runs the Gemini CLI (version pinned in the image) with
   the pod's token.
 - Each question has its own folder and, for Gemini, its own `HOME`; both are deleted at
   the end. The browser profile lives in memory.
+- The person's git and Google Cloud logins never reach the `agent` user: `env`,
+  `/proc/*/environ` and the question's files hold only the question's proxy token, which
+  works only for that question's person and hosts and stops working when it ends.
 - Every secret and object name starts with the tenant name.
 
 ## Docs indexer

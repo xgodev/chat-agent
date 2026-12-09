@@ -49,6 +49,114 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /credentials/gcp/kubernetes:
+    get:
+      operationId: Kubernetes
+      summary: Answers a Google access token of the person as a kubectl ExecCredential (the
+      description: answer of gke-gcloud-auth-plugin).
+      tags:
+        - credentials
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /credentials/gcp/token:
+    get:
+      operationId: Token
+      summary: Answers a Google access token of the person, as text (gcloud's access token file).
+      tags:
+        - credentials
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /credentials/git/{host}/{wildcard}:
+    get:
+      operationId: credentials.Git.get
+      summary: Sends a git request to the host, with the person's token instead of the question's.
+      description: Redirects to the host come back through the proxy.
+      tags:
+        - credentials
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: credentials.Git.post
+      summary: Sends a git request to the host, with the person's token instead of the question's.
+      description: Redirects to the host come back through the proxy.
+      tags:
+        - credentials
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /healthz:
     get:
       operationId: Healthz

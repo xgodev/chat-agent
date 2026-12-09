@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/session"
 )
 
@@ -68,6 +70,7 @@ func ask(t *testing.T, c *cli, deps Deps, question entity.Question) (entity.Answ
 		root := market(t, plugin)
 		deps.Root = func() string { return root }
 	}
+	deps.Proxy = proxy.New("http://bot/credentials", nil, time.Now)
 	deps.CLI, deps.Run = "agent-session", c.run
 	return New(deps).Ask(context.Background(), question)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/xgodev/chat-agent/internal/pkg/client/question/answerer/agent"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/session"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/question/answerer"
 )
@@ -36,6 +37,8 @@ type Deps struct {
 	Browser string
 	// Door serves the bot's MCP servers, nil for none.
 	Door *mcp.Door
+	// Proxy keeps the person's logins in the bot.
+	Proxy *proxy.Proxy
 	// Installed returns the folders of the other marketplaces' plugins, nil for none.
 	Installed func() []string
 	// Run runs the CLI (agent.Run).
@@ -75,7 +78,7 @@ var exitCode = regexp.MustCompile(`(?m)^Exit Code: (-?\d+)`)
 // (--approval-mode=yolo), since that user reaches neither the pod's account nor the bot's files.
 // The user's login goes to the CLI through its env, never its arguments.
 func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Answer, error) {
-	work, err := agent.Prepare(s.deps.Root(), question)
+	work, err := agent.Prepare(s.deps.Root(), question, s.deps.Proxy)
 	if err != nil {
 		return entity.Answer{}, err
 	}

@@ -15,9 +15,11 @@ import (
 	impl_verifier_93a10466 "github.com/xgodev/chat-agent/gen/implementation/internal_/pkg/domain/service/request/verifier"
 	gen_search_9d47675b "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-indexer/rest/handler/search"
 	gen_door_9e1f22b7 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/function/door"
+	gen_credentials_e1f40bac "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/rest/handler/credentials"
 	gen_mcp_4ada6225 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-pubsub/rest/handler/mcp"
 	gen_api_8ce192b2 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-web/rest/handler/api"
 	gen_avatar_840858bf "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/avatar"
+	gen_credentials_d80bb200 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/credentials"
 	gen_event_db8e1835 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/event"
 	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
@@ -27,10 +29,12 @@ import (
 	gen_google_7dc85fc3 "github.com/xgodev/chat-agent/gen/internal/pkg/client/google"
 	gen_gitlab_2b216d77 "github.com/xgodev/chat-agent/gen/internal/pkg/client/learning/gitlab"
 	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
+	gen_gcp_79b65e57 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/gcp"
 	gen_agent_a86cddf6 "github.com/xgodev/chat-agent/gen/internal/pkg/client/question/answerer/agent"
 	gen_kubernetes_85cf2d6d "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/kubernetes"
 	gen_vault_9285e025 "github.com/xgodev/chat-agent/gen/internal/pkg/datastore/credential/vault"
 	gen_servers_56b3e6df "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/mcp/servers"
+	gen_proxy_a2714d25 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/agent/proxy"
 	gen_oauth_e1331514 "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/credential/oauth"
 	gen_indexer_9153763b "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/docs/indexer"
 	gen_learning_9e168bcc "github.com/xgodev/chat-agent/gen/internal/pkg/domain/service/learning"
@@ -50,10 +54,12 @@ func Module() fx.Option {
 	return fx.Options(
 		gen_search_9d47675b.NewModule(),
 		gen_door_9e1f22b7.NewModule(),
+		gen_credentials_e1f40bac.NewModule(),
 		gen_mcp_4ada6225.NewModule(),
 		gen_api_8ce192b2.NewModule(),
 		gen_avatar_840858bf.NewModule(),
 		gen_avatar_840858bf.OptionsModule(),
+		gen_credentials_d80bb200.NewModule(),
 		gen_event_db8e1835.NewModule(),
 		gen_mcp_13f5b1af.NewModule(),
 		gen_oauth_7b7892d3.NewModule(),
@@ -69,6 +75,8 @@ func Module() fx.Option {
 		gen_gitlab_2b216d77.ProvideModule(),
 		gen_ai_e068d382.OptionsModule(),
 		gen_ai_e068d382.ProvideModule(),
+		gen_gcp_79b65e57.OptionsModule(),
+		gen_gcp_79b65e57.ProvideModule(),
 		impl_replier_0b83fd96.ReplierImplementationModule(),
 		gen_agent_a86cddf6.OptionsModule(),
 		impl_verifier_93a10466.VerifierImplementationModule(),
@@ -80,6 +88,8 @@ func Module() fx.Option {
 		impl_web_caffe800.RepositoryImplementationModule(),
 		gen_servers_56b3e6df.OptionsModule(),
 		gen_servers_56b3e6df.ProvideModule(),
+		gen_proxy_a2714d25.OptionsModule(),
+		gen_proxy_a2714d25.ProvideModule(),
 		gen_oauth_e1331514.OptionsModule(),
 		gen_oauth_e1331514.ProvideModule(),
 		gen_indexer_9153763b.OptionsModule(),
