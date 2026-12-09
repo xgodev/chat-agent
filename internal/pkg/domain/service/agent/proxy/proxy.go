@@ -282,33 +282,7 @@ func (p *Proxy) Open(env map[string]string, secrets []Secret) (map[string]string
 	agent := map[string]string{}
 	stands := map[string]*stand{}
 	for _, secret := range secrets {
-		value, ok := env[secret.Env]
-		if !ok {
-			continue
-		}
-		delete(env, secret.Env)
-		for _, host := range p.Config.Hosts {
-			if host.Env == secret.Env {
-				g.git[host.Name] = value
-			}
-		}
-		if len(secret.Hosts) == 0 {
-			continue
-		}
-		s := &stand{hosts: secret.Hosts, value: value, now: p.Now}
-		if secret.Mint != "" {
-			s.value, s.login, s.mint = "", value, p.Mint[secret.Mint]
-		}
-		standIn := secret.Sample + "chatagent" + random()
-		stands[standIn] = s
-		g.stands = append(g.stands, standIn)
-		agent[secret.Env] = standIn
-		switch secret.Mint {
-		case MintGCP:
-			g.gcp = s
-		case MintGemini:
-			agent[secret.Env] = geminiLogin(standIn)
-		}
+		p.take(env, secret, g, agent, stands)
 	}
 	if len(g.git) == 0 && len(stands) == 0 {
 		return agent, func() {}
@@ -321,16 +295,70 @@ func (p *Proxy) Open(env map[string]string, secrets []Secret) (map[string]string
 	}
 	p.mu.Unlock()
 	if len(stands) > 0 {
-		for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
-			agent[name] = p.EgressURL
-		}
-		for _, name := range []string{"NO_PROXY", "no_proxy"} {
-			agent[name] = "127.0.0.1,localhost"
-		}
-		// Node's own fetch honors the proxy only when asked.
-		agent["NODE_USE_ENV_PROXY"] = "1"
-		agent[CAEnv] = p.CA()
+		p.egressEnv(agent)
 	}
+	p.gitEnv(agent, g, token)
+	if g.gcp != nil {
+		agent[URLEnv] = p.URL
+		agent[TokenEnv] = token
+	}
+	return agent, func() {
+		p.mu.Lock()
+		delete(p.open, token)
+		for _, standIn := range g.stands {
+			delete(p.stands, standIn)
+		}
+		p.mu.Unlock()
+	}
+}
+
+// take moves secret out of env into g and stands, and puts its stand-in in agent.
+func (p *Proxy) take(env map[string]string, secret Secret, g *grant, agent map[string]string,
+	stands map[string]*stand) {
+	value, ok := env[secret.Env]
+	if !ok {
+		return
+	}
+	delete(env, secret.Env)
+	for _, host := range p.Config.Hosts {
+		if host.Env == secret.Env {
+			g.git[host.Name] = value
+		}
+	}
+	if len(secret.Hosts) == 0 {
+		return
+	}
+	s := &stand{hosts: secret.Hosts, value: value, now: p.Now}
+	if secret.Mint != "" {
+		s.value, s.login, s.mint = "", value, p.Mint[secret.Mint]
+	}
+	standIn := secret.Sample + "chatagent" + random()
+	stands[standIn] = s
+	g.stands = append(g.stands, standIn)
+	agent[secret.Env] = standIn
+	switch secret.Mint {
+	case MintGCP:
+		g.gcp = s
+	case MintGemini:
+		agent[secret.Env] = geminiLogin(standIn)
+	}
+}
+
+// egressEnv has the agent's HTTPS go through the egress proxy and trust its CA.
+func (p *Proxy) egressEnv(agent map[string]string) {
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
+		agent[name] = p.EgressURL
+	}
+	for _, name := range []string{"NO_PROXY", "no_proxy"} {
+		agent[name] = "127.0.0.1,localhost"
+	}
+	// Node's own fetch honors the proxy only when asked.
+	agent["NODE_USE_ENV_PROXY"] = "1"
+	agent[CAEnv] = p.CA()
+}
+
+// gitEnv has git reach the person's hosts through the bot with the question's token.
+func (p *Proxy) gitEnv(agent map[string]string, g *grant, token string) {
 	count := 0
 	for _, host := range p.Config.Hosts {
 		if _, ok := g.git[host.Name]; ok {
@@ -344,18 +372,6 @@ func (p *Proxy) Open(env map[string]string, secrets []Secret) (map[string]string
 		agent["GIT_CONFIG_VALUE_"+strconv.Itoa(count)] = "Authorization: Bearer " + token
 		agent["GIT_CONFIG_COUNT"] = strconv.Itoa(count + 1)
 		agent["GIT_TERMINAL_PROMPT"] = "0"
-	}
-	if g.gcp != nil {
-		agent[URLEnv] = p.URL
-		agent[TokenEnv] = token
-	}
-	return agent, func() {
-		p.mu.Lock()
-		delete(p.open, token)
-		for _, standIn := range g.stands {
-			delete(p.stands, standIn)
-		}
-		p.mu.Unlock()
 	}
 }
 
