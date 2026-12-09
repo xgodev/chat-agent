@@ -46,8 +46,11 @@ chart does).
 | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; empty: no browser |
 | `CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM` | — (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question; empty echoes the question (local mode) |
 | `DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL` | `http://127.0.0.1:8080/mcp` | The bot's MCP door (chat, docs, learning) as the agent's CLI reaches it |
-| `DOMAIN_SERVICE_AGENT_PROXY_URL` | `http://127.0.0.1:8080/credentials` | The bot's credential proxy as the agent's git, gcloud and kubectl reach it |
-| `CLIENT_LOGIN_GCP_TOKEN__URL` | `https://oauth2.googleapis.com/token` | Google's token endpoint, the only one a person's Google Cloud login is sent to |
+| `DOMAIN_SERVICE_AGENT_PROXY_URL` | `http://127.0.0.1:8080/credentials` | The bot's credential paths as the agent's git and kubectl reach them |
+| `DOMAIN_SERVICE_AGENT_PROXY_EGRESS` | `127.0.0.1:8089` | Address of the bot's egress proxy, the agent's `HTTPS_PROXY` |
+| `CLIENT_LOGIN_GCP_TOKEN__URL` | `https://oauth2.googleapis.com/token` | Google's token endpoint, the only one a person's Google login is sent to |
+| `CLIENT_LOGIN_GCP_CONTAINER__URL` | `https://container.googleapis.com` | The GKE API, where the clusters kubectl reaches through the bot are found |
+| `CLIENT_LOGIN_GCP_TIMEOUT` | `30s` | How long finding a cluster may take |
 | `DOMAIN_SERVICE_WEBHOOK_COMMAND_PUBLIC__URL` | `http://localhost:8080` | Public base URL of the bot, in the webhook URL the bot gives out |
 | `DOMAIN_SERVICE_CREDENTIAL_OAUTH_PUBLIC__URL` | — | Public base URL of the OAuth callback (`<url>/oauth/callback`). Empty: the `oauth` tokens are off |
 | `CLIENT_LOGIN_AI_GEMINI__CLIENT` | — | OAuth client id of the Gemini CLI (an installed app); empty: no Gemini login |
@@ -166,12 +169,14 @@ Exactly one tenant per file, and only the fields above: the bot refuses to start
 
 ### User tokens
 
-Each entry `<name>` of `tokens` adds the chat command `/token <name> <value>` and reaches
-the agent in the environment variable `env`.
+Each entry `<name>` of `tokens` adds the chat command `/token <name> <value>`. The value never
+reaches the agent: it gets a stand-in in the environment variable `env`, and the bot's egress
+proxy swaps it for the value only on requests to the token's `hosts`.
 
 | Token field | Meaning |
 |---|---|
-| `env` | Required. Environment variable the agent gets the token in |
+| `env` | Required. Environment variable the agent gets the token's stand-in in |
+| `hosts` | Hosts the token is sent to (`api.example.com`; `.example.com` for every subdomain). None: the token is never sent and the agent does not get it. An `oauth` token goes to its MCP server, a git host's to that host |
 | `email_env` | Also pass the person's email in this variable (APIs whose basic auth is email + token) |
 | `title` | Shown to the person (default `Token <name>`) |
 | `steps` | Numbered steps shown to the person to make the token |
@@ -187,8 +192,10 @@ Cloud project that Gemini answers run on (see [usage](usage.md)).
 Variables the agent session gives meaning to:
 
 - `CHAT_AGENT_GCP_CREDENTIALS`: the JSON that `gcloud auth application-default login`
-  writes (`authorized_user`). It stays in the bot; gcloud (own config dir) and kubectl (own
-  kubeconfig, `gke-gcloud-auth-plugin`) get short-lived access tokens made from it.
+  writes (`authorized_user`). It stays in the bot, which makes short-lived access tokens from
+  it for Google's APIs (`*.googleapis.com`); gcloud (own config dir) reads a stand-in of one,
+  and kubectl reaches GKE clusters through the bot (see
+  [architecture](architecture.md#isolation)).
 - `GITLAB_TOKEN` and `BITBUCKET_TOKEN`: they stay in the bot; git reaches
   `https://gitlab.com` and `https://bitbucket.org` through the bot, which adds the token.
 
@@ -224,7 +231,7 @@ With `refresh`, the person pastes a login: a JSON object with `access_token` and
 renewable, `refresh_token` and `expires_in` (seconds). It may be URL-encoded and may
 come as a cookie, `<cookie>=<value>`; or it is a bare access token matching `bare`, which
 works until it expires and is not renewed. The bot stores the whole login with its
-expiry and the agent gets only the access token in `env`.
+expiry and the agent gets only a stand-in of the access token in `env`.
 
 The bot renews the login `margin` seconds before it expires by POSTing `body` to `url`,
 each string `{refresh_token}` in it replaced by the refresh token, and stores the new

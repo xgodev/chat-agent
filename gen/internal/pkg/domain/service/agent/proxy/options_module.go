@@ -16,7 +16,9 @@ const optionsRoot = "internal.pkg.domain.service.agent.proxy"
 
 func init() {
 	// env INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_URL
-	config.Add(optionsRoot+".url", "http://127.0.0.1:8080/credentials", "the bot's credential proxy as the agent's git, gcloud and kubectl reach it")
+	config.Add(optionsRoot+".url", "http://127.0.0.1:8080/credentials", "the bot's credential paths as the agent's git and kubectl reach them")
+	// env INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_EGRESS
+	config.Add(optionsRoot+".egress", "127.0.0.1:8089", "the address the bot's egress proxy listens on, the agent's HTTPS_PROXY")
 }
 
 var optionsOnce sync.Once

@@ -26,7 +26,7 @@ var (
 	// required are the fields every tenant entry must hold.
 	required = []string{"models", "tools", "max_turns", "system_prompt", "credentials"}
 	// tokenFields is every field a token may hold; env is required unless oauth.
-	tokenFields = []string{"env", "title", "steps", "sample", "use", "email_env", "oauth", "check", "refresh"}
+	tokenFields = []string{"env", "title", "steps", "sample", "use", "email_env", "hosts", "oauth", "check", "refresh"}
 	// checkFields is every field of a token's check.
 	checkFields = []string{"required", "equals", "pattern", "message"}
 	// refreshFields is every field of a token's refresh; url and body are required.
@@ -166,6 +166,7 @@ func parseToken(name string, value any, texts entity.Texts) (entity.CredentialKi
 		Sample:   text(or[any](entry["sample"], "")),
 		Use:      text(or[any](entry["use"], "")),
 		EmailEnv: text(or[any](entry["email_env"], "")),
+		Hosts:    p.strings(or[any](entry["hosts"], []any{})),
 		Texts:    texts,
 	}
 	if oauth, ok := entry["oauth"]; ok {

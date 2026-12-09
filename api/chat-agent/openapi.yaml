@@ -49,49 +49,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /credentials/gcp/kubernetes:
-    get:
-      operationId: Kubernetes
-      summary: Answers a Google access token of the person as a kubectl ExecCredential (the
-      description: answer of gke-gcloud-auth-plugin).
-      tags:
-        - credentials
-      responses:
-        "200":
-          description: OK
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "5XX":
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /credentials/gcp/token:
-    get:
-      operationId: Token
-      summary: Answers a Google access token of the person, as text (gcloud's access token file).
-      tags:
-        - credentials
-      responses:
-        "200":
-          description: OK
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        "5XX":
-          description: Server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /credentials/git/{host}/{wildcard}:
     get:
       operationId: credentials.Git.get
@@ -133,6 +90,217 @@ paths:
         - credentials
       parameters:
         - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /credentials/gke/{project}/{location}/{cluster}/{wildcard}:
+    delete:
+      operationId: credentials.GKE.delete
+      summary: Sends a kubectl request to a GKE cluster, with the person's Google access token instead
+      description: of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+      tags:
+        - credentials
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: location
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      operationId: credentials.GKE.get
+      summary: Sends a kubectl request to a GKE cluster, with the person's Google access token instead
+      description: of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+      tags:
+        - credentials
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: location
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      operationId: credentials.GKE.patch
+      summary: Sends a kubectl request to a GKE cluster, with the person's Google access token instead
+      description: of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+      tags:
+        - credentials
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: location
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: credentials.GKE.post
+      summary: Sends a kubectl request to a GKE cluster, with the person's Google access token instead
+      description: of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+      tags:
+        - credentials
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: location
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cluster
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: wildcard
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "5XX":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: credentials.GKE.put
+      summary: Sends a kubectl request to a GKE cluster, with the person's Google access token instead
+      description: of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+      tags:
+        - credentials
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: location
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cluster
           in: path
           required: true
           schema:

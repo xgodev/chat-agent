@@ -37,14 +37,14 @@ func TestRegisterServesOnlyThePublicPathsWithoutLogin(t *testing.T) {
 	server.GET("/static/web/:file", ok)
 	server.GET("/api/me", ok)
 	server.GET("/credentials/git/:host/*", ok)
-	server.GET("/credentials/gcp/token", ok)
+	server.GET("/credentials/gke/p/l/c/api", ok)
 	for path, want := range map[string]int{
 		"/healthz":             http.StatusOK,
 		"/static/web/app.js":   http.StatusOK,
 		"/static/web/other.js": http.StatusInternalServerError,
 		"/api/me":              http.StatusInternalServerError,
 		"/credentials/git/gitlab/group/repo.git/info/refs": http.StatusOK,
-		"/credentials/gcp/token":                           http.StatusOK,
+		"/credentials/gke/p/l/c/api":                       http.StatusOK,
 	} {
 		rec := httptest.NewRecorder()
 		server.Instance().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

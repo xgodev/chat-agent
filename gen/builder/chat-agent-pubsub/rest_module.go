@@ -43,10 +43,13 @@ func RestModule() fx.Option {
 			gen_credentials_e1f40bac.NewModule(),
 			gen_mcp_4ada6225.NewModule(),
 			fx.Invoke(func(srv *boostecho.Server, h0 *src_credentials_e1f40bac.Handler, h1 *src_mcp_4ada6225.Handler) {
-				srv.Add("GET", "/credentials/gcp/kubernetes", h0.Kubernetes)
-				srv.Add("GET", "/credentials/gcp/token", h0.Token)
 				srv.Add("GET", "/credentials/git/:host/*", h0.Git)
 				srv.Add("POST", "/credentials/git/:host/*", h0.Git)
+				srv.Add("DELETE", "/credentials/gke/:project/:location/:cluster/*", h0.GKE)
+				srv.Add("GET", "/credentials/gke/:project/:location/:cluster/*", h0.GKE)
+				srv.Add("PATCH", "/credentials/gke/:project/:location/:cluster/*", h0.GKE)
+				srv.Add("POST", "/credentials/gke/:project/:location/:cluster/*", h0.GKE)
+				srv.Add("PUT", "/credentials/gke/:project/:location/:cluster/*", h0.GKE)
 				srv.Add("GET", "/healthz", src_health_ca7b4975.Healthz)
 				srv.Add("POST", "/mcp/:server", h1.Serve)
 			}),
