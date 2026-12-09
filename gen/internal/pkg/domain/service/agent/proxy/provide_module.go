@@ -22,6 +22,7 @@ func ProvideModule() fx.Option {
 	ProvideOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy.Provide",
 			gen_gcp_79b65e57.ProvideModule(),
+			gen_gcp_79b65e57.ProvideClustersModule(),
 			OptionsModule(),
 			fx.Provide(src_proxy_a2714d25.Provide),
 		)

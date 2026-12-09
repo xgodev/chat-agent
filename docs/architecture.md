@@ -77,14 +77,23 @@ which switches to the `agent` user and runs `agent-session`.
    - the instructions file (`CLAUDE.md` or `GEMINI.md`, see
      [configuration](configuration.md#instructions));
    - the attached files, under `attachments/`.
-3. Sets up the person's logins through the bot's credential proxy
-   (`DOMAIN_SERVICE_AGENT_PROXY_URL`, `/credentials` on the pod's own port). The bot takes
-   `GITLAB_TOKEN`, `BITBUCKET_TOKEN` and `CHAT_AGENT_GCP_CREDENTIALS` out of the question's
-   environment and keeps them while the question runs; the agent gets only a random token of
-   that question. Git reaches `https://gitlab.com` and `https://bitbucket.org` through the
-   proxy, which adds the person's token. gcloud and kubectl (`gke-gcloud-auth-plugin`), with
-   a config dir and a kubeconfig of the question's own, ask the proxy for a short-lived
-   access token made from the person's login; the refresh token never leaves the bot.
+3. Sets up the person's credentials so that none reaches the agent user. The bot takes every
+   credential of the question out of its environment and keeps it in its own memory while
+   the question runs; the agent gets, in the same variable, a random stand-in (the token's
+   `sample` prefix + `chatagent` + random). Its HTTPS goes through the bot's egress proxy
+   (`HTTPS_PROXY`, `DOMAIN_SERVICE_AGENT_PROXY_EGRESS`), whose certificate authority lives
+   only in the bot's memory and which the session trusts (Node, Python, curl, gcloud). For a
+   host some credential of a running question is for, the proxy opens the connection and
+   swaps the stand-in for the value in the URL, the headers and the body (up to 32 MB), and
+   the value back for the stand-in in the answer; every other host is tunneled as it is.
+   Google logins (`CHAT_AGENT_GCP_CREDENTIALS`, Gemini's) are made into short-lived access
+   tokens in the bot: the refresh token never leaves it. Git reaches `https://gitlab.com`
+   and `https://bitbucket.org` through the bot's `/credentials/git/` paths
+   (`DOMAIN_SERVICE_AGENT_PROXY_URL`), which add the person's token. gcloud, with a config
+   dir of the question's own, reads the stand-in of an access token; after each gcloud run
+   the session points the GKE clusters of the question's kubeconfig at the bot's
+   `/credentials/gke/<project>/<location>/<cluster>/` paths, which add the person's access
+   token. Both kinds of paths answer only the question's own token, for its own person.
 4. Puts the saved transcript where the CLI resumes from.
 5. Runs the CLI, then hands the new transcript back to the bot and deletes the folder.
 
@@ -102,7 +111,8 @@ each search to the [indexer](#docs-indexer).
 The Gemini answerer runs the Gemini CLI (version pinned in the image) with
 `--approval-mode=yolo`:
 
-- The person's `oauth_creds.json` goes into a `HOME` of the question's own.
+- An `oauth_creds.json` with the stand-in of an access token (no refresh token) goes into a
+  `HOME` of the question's own; the bot makes the access token from the person's login.
 - `GEMINI.md` gets the bot's instructions plus the tenant's `system_prompt` and the
   question's context.
 - Every skill of every plugin is linked in `.gemini/skills/` as `<plugin>-<skill>`.
@@ -124,9 +134,12 @@ The Gemini answerer runs the Gemini CLI (version pinned in the image) with
   the pod's token.
 - Each question has its own folder and, for Gemini, its own `HOME`; both are deleted at
   the end. The browser profile lives in memory.
-- The person's git and Google Cloud logins never reach the `agent` user: `env`,
-  `/proc/*/environ` and the question's files hold only the question's proxy token, which
-  works only for that question's person and hosts and stops working when it ends.
+- No credential of the person reaches the `agent` user: `env`, `/proc/*/environ` and the
+  question's files hold only stand-ins and the question's proxy token, which work only for
+  that question's person and hosts and stop working when it ends. Every answer posted to the
+  chat (text, files and their names) is masked: each credential the bot holds for the person
+  and any key-shaped string (private keys, OAuth and API tokens) become `[masked]`, even when
+  the person asks to see their own key; nothing turns this off.
 - Every secret and object name starts with the tenant name.
 
 ## Docs indexer

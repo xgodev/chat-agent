@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,13 +12,11 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	boosterrors "github.com/xgodev/boost/model/errors"
 
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 )
-
-// expiry is when the tests' access tokens expire.
-var expiry = time.Date(2026, 1, 1, 1, 0, 0, 0, time.FixedZone("x", 3600))
 
 // router serves the handler's routes as the apps do.
 func router(credentials *proxy.Proxy) *echo.Echo {
@@ -25,8 +24,7 @@ func router(credentials *proxy.Proxy) *echo.Echo {
 	h := New(credentials)
 	e.GET("/credentials/git/:host/*", h.Git)
 	e.POST("/credentials/git/:host/*", h.Git)
-	e.GET("/credentials/gcp/token", h.Token)
-	e.GET("/credentials/gcp/kubernetes", h.Kubernetes)
+	e.GET("/credentials/gke/:project/:location/:cluster/*", h.GKE)
 	return e
 }
 
@@ -38,6 +36,16 @@ func call(e *echo.Echo, method, path, token string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
 	return rec
+}
+
+// questionToken is the token of the question in the agent's env.
+func questionToken(env map[string]string) string {
+	for _, value := range env {
+		if strings.HasPrefix(value, "Authorization: Bearer ") {
+			return strings.TrimPrefix(value, "Authorization: Bearer ")
+		}
+	}
+	return env[proxy.TokenEnv]
 }
 
 func TestGit(t *testing.T) {
@@ -52,12 +60,12 @@ func TestGit(t *testing.T) {
 		_, _ = w.Write([]byte("refs"))
 	}))
 	defer upstream.Close()
-	credentials := proxy.New("http://bot/credentials", nil, time.Now,
-		proxy.Host{Name: "git", URL: upstream.URL, User: "oauth2", Env: "GIT_TOKEN"},
-		proxy.Host{Name: "other", URL: upstream.URL, User: "x", Env: "OTHER_TOKEN"})
-	env, closer := credentials.Open(map[string]string{"GIT_TOKEN": "secret"})
+	credentials := proxy.New(proxy.Config{URL: "http://bot/credentials", Hosts: []proxy.Host{
+		{Name: "git", URL: upstream.URL, User: "oauth2", Env: "GIT_TOKEN"},
+		{Name: "other", URL: upstream.URL, User: "x", Env: "OTHER_TOKEN"}}})
+	env, closer := credentials.Open(map[string]string{"GIT_TOKEN": "secret"}, []proxy.Secret{{Env: "GIT_TOKEN"}})
 	defer closer()
-	token := strings.TrimPrefix(env["GIT_CONFIG_VALUE_1"], "Authorization: Bearer ")
+	token := questionToken(env)
 	e := router(credentials)
 
 	rec := call(e, http.MethodPost, "/credentials/git/git/group/repo.git/git-upload-pack?x=1", token)
@@ -81,37 +89,53 @@ func TestGit(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, call(e, http.MethodGet, "/credentials/git/github/x", token).Code)
 }
 
-func TestGoogle(t *testing.T) {
-	credentials := proxy.New("http://bot/credentials", func(context.Context, string) (proxy.Token, error) {
-		return proxy.Token{Value: "access", Expiry: expiry}, nil
-	}, time.Now)
-	env, closer := credentials.Open(map[string]string{proxy.GCPEnv: "{}"})
+// gke is a proxy whose Google login mints access with err and whose clusters are at address.
+func gke(address string, pool *x509.CertPool, err error) (*proxy.Proxy, string, func()) {
+	credentials := proxy.New(proxy.Config{URL: "http://bot/credentials",
+		Mint: proxy.Minters{proxy.MintGCP: func(context.Context, string) (proxy.Token, error) {
+			return proxy.Token{Value: "access", Expiry: time.Now().Add(time.Hour)}, err
+		}},
+		Clusters: func(_ context.Context, access, project, location, name string) (proxy.Cluster, error) {
+			return proxy.Cluster{URL: address, CA: pool}, nil
+		}})
+	env, closer := credentials.Open(map[string]string{proxy.GCPEnv: "{}"},
+		[]proxy.Secret{{Env: proxy.GCPEnv, Hosts: proxy.GoogleHosts, Mint: proxy.MintGCP}})
+	return credentials, env[proxy.TokenEnv], closer
+}
+
+func TestGKE(t *testing.T) {
+	var got *http.Request
+	cluster := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		w.Header().Set("WWW-Authenticate", "Basic")
+		_, _ = w.Write([]byte("pods"))
+	}))
+	defer cluster.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(cluster.Certificate())
+	credentials, token, closer := gke(cluster.URL, pool, nil)
 	defer closer()
-	token := env[proxy.TokenEnv]
 	e := router(credentials)
 
-	rec := call(e, http.MethodGet, "/credentials/gcp/token", token)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "access", rec.Body.String())
+	rec := call(e, http.MethodGet, "/credentials/gke/p/l/c/api/v1/pods?limit=1", token)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "pods", rec.Body.String())
+	assert.Equal(t, "/api/v1/pods", got.URL.Path)
+	assert.Equal(t, "limit=1", got.URL.RawQuery)
+	assert.Equal(t, "Bearer access", got.Header.Get(echo.HeaderAuthorization))
+	assert.Empty(t, rec.Header().Get("WWW-Authenticate"))
+	assert.Equal(t, http.StatusUnauthorized, call(e, http.MethodGet, "/credentials/gke/p/l/c/api", "nope").Code)
 
-	rec = call(e, http.MethodGet, "/credentials/gcp/kubernetes", token)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"apiVersion": "client.authentication.k8s.io/v1beta1", "kind": "ExecCredential",
-		"status": {"token": "access", "expirationTimestamp": "2026-01-01T00:00:00Z"}}`, rec.Body.String())
+	bad, badToken, closeBad := gke("::", pool, nil)
+	defer closeBad()
+	assert.Equal(t, http.StatusBadRequest, call(router(bad), http.MethodGet, "/credentials/gke/p/l/c/api", badToken).Code)
 
-	assert.Equal(t, http.StatusUnauthorized, call(e, http.MethodGet, "/credentials/gcp/token", "nope").Code)
-	assert.Equal(t, http.StatusUnauthorized, call(e, http.MethodGet, "/credentials/gcp/kubernetes", "nope").Code)
-
-	for name, mint := range map[int]error{
+	for code, mint := range map[int]error{
 		http.StatusBadRequest: boosterrors.NewNotValid(nil, "no login"),
 		http.StatusBadGateway: errors.New("refused"),
 	} {
-		other := proxy.New("http://bot/credentials", func(context.Context, string) (proxy.Token, error) {
-			return proxy.Token{}, mint
-		}, time.Now)
-		env, closeOther := other.Open(map[string]string{proxy.GCPEnv: "{}"})
-		rec = call(router(other), http.MethodGet, "/credentials/gcp/token", env[proxy.TokenEnv])
+		other, otherToken, closeOther := gke(cluster.URL, pool, mint)
+		assert.Equal(t, code, call(router(other), http.MethodGet, "/credentials/gke/p/l/c/api", otherToken).Code)
 		closeOther()
-		assert.Equal(t, name, rec.Code)
 	}
 }

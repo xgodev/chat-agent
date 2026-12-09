@@ -74,7 +74,7 @@ func TestParseFull(t *testing.T) {
 		"tokens": map[string]any{
 			"jira": map[string]any{
 				"env": "JIRA_TOKEN", "title": "Jira", "steps": []any{"open", "copy"},
-				"sample": "abc", "use": "issues", "email_env": "JIRA_EMAIL",
+				"sample": "abc", "use": "issues", "email_env": "JIRA_EMAIL", "hosts": []any{"jira.example.com"},
 				"check": map[string]any{
 					"required": []any{"key"}, "equals": map[string]any{"kind": "jira"},
 					"message": "paste the jira file",
@@ -113,6 +113,7 @@ func TestParseFull(t *testing.T) {
 	assert.Equal(t, "Jira", jira.Title)
 	assert.Equal(t, []string{"open", "copy"}, jira.Steps)
 	assert.Equal(t, "abc", jira.Sample)
+	assert.Equal(t, []string{"jira.example.com"}, jira.Hosts)
 	assert.Equal(t, "issues", jira.Use)
 	assert.Equal(t, "JIRA_EMAIL", jira.EmailEnv)
 	assert.Equal(t, "paste the jira file", jira.Check("nope"))

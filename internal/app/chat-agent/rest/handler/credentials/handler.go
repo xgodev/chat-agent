@@ -3,11 +3,11 @@
 package credentials
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/xgodev/boost/model/errors"
@@ -17,10 +17,6 @@ import (
 
 // bearer starts the Authorization header of the question's token.
 const bearer = "Bearer "
-
-// execCredential is the kubectl client authentication version of the answer: the one the
-// kubeconfig of `gcloud container clusters get-credentials` names.
-const execCredential = "client.authentication.k8s.io/v1beta1"
 
 // Handler answers the agent with the logins of its question.
 type Handler struct {
@@ -65,34 +61,42 @@ func (h *Handler) Git(c echo.Context) error {
 	return nil
 }
 
-// Token answers a Google access token of the person, as text (gcloud's access token file).
-// @REST(method=GET, path=/credentials/gcp/token, app=chat-agent)
-// @REST(method=GET, path=/credentials/gcp/token, server=web, app=chat-agent-web)
-func (h *Handler) Token(c echo.Context) error {
-	access, err := h.proxy.Google(c.Request().Context(), token(c))
+// GKE sends a kubectl request to a GKE cluster, with the person's Google access token instead
+// of the question's token. Upgrades (exec, port-forward, logs -f) go through as they are.
+// @REST(method=GET, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent)
+// @REST(method=POST, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent)
+// @REST(method=PUT, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent)
+// @REST(method=PATCH, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent)
+// @REST(method=DELETE, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent)
+// @REST(method=GET, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
+// @REST(method=POST, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
+// @REST(method=PUT, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
+// @REST(method=PATCH, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
+// @REST(method=DELETE, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
+func (h *Handler) GKE(c echo.Context) error {
+	cluster, access, err := h.proxy.GKE(c.Request().Context(), token(c), c.Param("project"), c.Param("location"), c.Param("cluster"))
 	if err != nil {
 		return detail(c, err)
 	}
-	return c.String(http.StatusOK, access.Value)
-}
-
-// Kubernetes answers a Google access token of the person as a kubectl ExecCredential (the
-// answer of gke-gcloud-auth-plugin).
-// @REST(method=GET, path=/credentials/gcp/kubernetes, app=chat-agent)
-// @REST(method=GET, path=/credentials/gcp/kubernetes, server=web, app=chat-agent-web)
-func (h *Handler) Kubernetes(c echo.Context) error {
-	access, err := h.proxy.Google(c.Request().Context(), token(c))
+	base, err := url.Parse(cluster.URL)
 	if err != nil {
-		return detail(c, err)
+		return detail(c, errors.NewNotValid(err, "the cluster's address"))
 	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"apiVersion": execCredential,
-		"kind":       "ExecCredential",
-		"status": map[string]string{
-			"token":               access.Value,
-			"expirationTimestamp": access.Expiry.UTC().Format(time.RFC3339),
+	rest := c.Param("*")
+	forward := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.URL.Path, r.Out.URL.RawPath = base.Scheme, base.Host, "/"+rest, ""
+			r.Out.Host = ""
+			r.Out.Header.Set(echo.HeaderAuthorization, bearer+access)
 		},
-	})
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: cluster.CA, MinVersion: tls.VersionTLS12}},
+		ModifyResponse: func(response *http.Response) error {
+			response.Header.Del("WWW-Authenticate")
+			return nil
+		},
+	}
+	forward.ServeHTTP(c.Response(), c.Request())
+	return nil
 }
 
 // token is the question's token of the request.

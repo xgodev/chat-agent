@@ -796,12 +796,15 @@ func (r *receiver) say(id string, values ...string) string {
 }
 
 // secrets are the values to mask in the answer: every credential of the asking person in env,
-// not their own email nor their name.
+// not their own email, their name nor a plain value (a project id).
 func (r *receiver) secrets(env map[string]string) []string {
 	plain := map[string]bool{entity.RequesterEnv: true}
 	for _, kind := range r.kinds {
 		if kind.EmailEnv != "" {
 			plain[kind.EmailEnv] = true
+		}
+		if kind.Plain {
+			plain[kind.Env] = true
 		}
 	}
 	var values []string

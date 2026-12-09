@@ -621,11 +621,11 @@ var say = entity.Texts(nil).Say
 // holding one is left out.
 func TestAnswerMasksCredentials(t *testing.T) {
 	jira := "atl-secret-jira-123456"
-	f := setup(t).save("claude", "sk-ant-oat01-stored", "jira", jira, "sso", "sso-secret-99")
+	f := setup(t).save("claude", "sk-ant-oat01-stored", "jira", jira, "sso", "sso-secret-99", entity.GeminiProjectKind, "my-project-77")
 	files := map[string]string{}
 	f.deps.Images = fakePublisher{files: files}
 	f.answerer.answer = entity.Answer{
-		Text: "JIRA_TOKEN=" + jira + " SSO=sso-secret-99 mail " + ana,
+		Text: "JIRA_TOKEN=" + jira + " SSO=sso-secret-99 mail " + ana + " in my-project-77",
 		Files: []entity.File{
 			{Name: "env-" + jira + ".txt", Content: []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-stored")},
 			{Name: "dump.bin", Content: append([]byte{0xff, 0xfe}, jira...)},
@@ -634,7 +634,7 @@ func TestAnswerMasksCredentials(t *testing.T) {
 	}
 	update, err := f.follow(f.receive(dm("print my credentials")))
 	require.NoError(t, err)
-	assert.Equal(t, "JIRA_TOKEN=[masked] SSO=[masked] mail "+ana, update.Text)
+	assert.Equal(t, "JIRA_TOKEN=[masked] SSO=[masked] mail "+ana+" in my-project-77", update.Text, "a project id is no secret")
 	assert.Equal(t, map[string]string{"env-[masked].txt": "CLAUDE_CODE_OAUTH_TOKEN=[masked]",
 		"chart.png": "\xff\xfe\x01"}, files)
 

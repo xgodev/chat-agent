@@ -2,13 +2,18 @@ package proxy
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	boosterrors "github.com/xgodev/boost/model/errors"
+
+	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 )
 
 // clock is a time the tests move.
@@ -16,22 +21,50 @@ type clock struct{ at time.Time }
 
 func (c *clock) now() time.Time { return c.at }
 
-func TestOpenWithoutLogin(t *testing.T) {
-	p := New("http://bot/credentials", nil, time.Now, Hosts...)
-	env := map[string]string{"TOKEN": "x"}
-	agent, closer := p.Open(env)
+func bot() *Proxy {
+	return New(Config{URL: "http://bot/credentials", EgressURL: "http://127.0.0.1:8089", Hosts: Hosts})
+}
+
+func TestSecrets(t *testing.T) {
+	kinds := entity.Builtins(nil)
+	kinds["gcp"] = entity.CredentialKind{Name: "gcp", Env: GCPEnv}
+	kinds["wiki"] = entity.CredentialKind{Name: "wiki", Env: "WIKI", OAuth: &entity.OAuthServer{MCPURL: "https://wiki.example.com/mcp"}}
+	kinds["broken"] = entity.CredentialKind{Name: "broken", Env: "BROKEN", OAuth: &entity.OAuthServer{MCPURL: "::"}}
+	kinds["gitlab"] = entity.CredentialKind{Name: "gitlab", Env: "GITLAB_TOKEN", Sample: "glpat-"}
+	kinds["jira"] = entity.CredentialKind{Name: "jira", Env: "JIRA", Hosts: []string{"jira.example.com"}, Sample: "atl"}
+	kinds["notes"] = entity.CredentialKind{Name: "notes", Env: "NOTES"}
+	kinds["login"] = entity.CredentialKind{Name: "login"}
+	assert.Equal(t, []Secret{
+		{Env: "BROKEN"},
+		{Env: "CLAUDE_CODE_OAUTH_TOKEN", Hosts: []string{entity.ClaudeHost}, Sample: "sk-ant-oat"},
+		{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP},
+		{Env: "CHAT_AGENT_GEMINI_CREDENTIALS", Hosts: GoogleHosts, Mint: MintGemini},
+		{Env: "GITLAB_TOKEN", Hosts: []string{"gitlab.com"}, Sample: "glpat-"},
+		{Env: "JIRA", Hosts: []string{"jira.example.com"}, Sample: "atl"},
+		{Env: "NOTES"},
+		{Env: "WIKI", Hosts: []string{"wiki.example.com"}},
+	}, bot().Secrets(kinds))
+}
+
+func TestOpenWithoutSecrets(t *testing.T) {
+	p := bot()
+	env := map[string]string{"TOKEN": "x", "NOTES": "n"}
+	agent, closer := p.Open(env, []Secret{{Env: "NOTES"}, {Env: "ABSENT", Hosts: []string{"a"}}})
 	closer()
 	assert.Empty(t, agent)
-	assert.Equal(t, map[string]string{"TOKEN": "x"}, env)
+	assert.Equal(t, map[string]string{"TOKEN": "x"}, env, "a credential with no hosts never reaches the agent")
 	assert.Empty(t, p.open)
 }
 
 func TestOpenGit(t *testing.T) {
-	p := New("http://bot/credentials", nil, time.Now, Hosts...)
+	p := bot()
 	env := map[string]string{"GITLAB_TOKEN": "g", "BITBUCKET_TOKEN": "b", "TOKEN": "x"}
-	agent, closer := p.Open(env)
+	secrets := []Secret{{Env: "GITLAB_TOKEN", Hosts: []string{"gitlab.com"}, Sample: "glpat-"}, {Env: "BITBUCKET_TOKEN"}}
+	agent, closer := p.Open(env, secrets)
 	assert.Equal(t, map[string]string{"TOKEN": "x"}, env)
 	token := agent["GIT_CONFIG_VALUE_2"][len("Authorization: Bearer "):]
+	standIn := agent["GITLAB_TOKEN"]
+	assert.True(t, strings.HasPrefix(standIn, "glpat-chatagent"), standIn)
 	assert.Equal(t, map[string]string{
 		"GIT_CONFIG_KEY_0":    "url.http://bot/credentials/git/gitlab/.insteadOf",
 		"GIT_CONFIG_VALUE_0":  "https://gitlab.com/",
@@ -41,32 +74,37 @@ func TestOpenGit(t *testing.T) {
 		"GIT_CONFIG_VALUE_2":  "Authorization: Bearer " + token,
 		"GIT_CONFIG_COUNT":    "3",
 		"GIT_TERMINAL_PROMPT": "0",
+		"GITLAB_TOKEN":        standIn,
+		"HTTPS_PROXY":         "http://127.0.0.1:8089",
+		"https_proxy":         "http://127.0.0.1:8089",
+		"NO_PROXY":            "127.0.0.1,localhost",
+		"no_proxy":            "127.0.0.1,localhost",
+		"NODE_USE_ENV_PROXY":  "1",
+		CAEnv:                 p.CA(),
 	}, agent)
-	for _, value := range agent {
-		assert.NotEqual(t, "g", value)
-		assert.NotEqual(t, "b", value)
-	}
+	assert.Len(t, p.standsFor("gitlab.com"), 1)
 
 	upstream, err := p.Git(token, "gitlab")
 	require.NoError(t, err)
 	assert.Equal(t, Upstream{URL: "https://gitlab.com", User: "oauth2", Password: "g"}, upstream)
 	_, err = p.Git(token, "github")
 	assert.True(t, boosterrors.IsNotFound(err))
-	_, err = p.Google(context.Background(), token)
+	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
 	assert.True(t, boosterrors.IsForbidden(err))
 
 	closer()
 	_, err = p.Git(token, "gitlab")
 	assert.True(t, boosterrors.IsUnauthorized(err))
-	_, err = p.Google(context.Background(), token)
+	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
 	assert.True(t, boosterrors.IsUnauthorized(err))
+	assert.Empty(t, p.standsFor("gitlab.com"))
 }
 
 func TestQuestionsApart(t *testing.T) {
-	p := New("http://bot/credentials", nil, time.Now, Hosts...)
-	ann, closeAnn := p.Open(map[string]string{"GITLAB_TOKEN": "ann"})
+	p := bot()
+	ann, closeAnn := p.Open(map[string]string{"GITLAB_TOKEN": "ann"}, []Secret{{Env: "GITLAB_TOKEN"}})
 	defer closeAnn()
-	bob, closeBob := p.Open(map[string]string{"BITBUCKET_TOKEN": "bob"})
+	bob, closeBob := p.Open(map[string]string{"BITBUCKET_TOKEN": "bob"}, []Secret{{Env: "BITBUCKET_TOKEN"}})
 	defer closeBob()
 	annToken := ann["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
 	bobToken := bob["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
@@ -82,48 +120,95 @@ func TestQuestionsApart(t *testing.T) {
 	assert.True(t, boosterrors.IsUnauthorized(err))
 }
 
-func TestGoogle(t *testing.T) {
-	c := &clock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	minted := 0
-	fail := false
-	p := New("http://bot/credentials", func(_ context.Context, credentials string) (Token, error) {
-		if fail {
-			return Token{}, errors.New("refused")
-		}
-		minted++
-		assert.Equal(t, `{"type": "authorized_user"}`, credentials)
-		return Token{Value: "access" + string(rune('0'+minted)), Expiry: c.at.Add(time.Hour)}, nil
-	}, c.now, Hosts...)
-	env := map[string]string{GCPEnv: `{"type": "authorized_user"}`}
-	agent, closer := p.Open(env)
+func TestOpenLogins(t *testing.T) {
+	p := bot()
+	env := map[string]string{GCPEnv: `{"type": "authorized_user"}`, "CHAT_AGENT_GEMINI_CREDENTIALS": `{"refresh_token": "r"}`}
+	agent, closer := p.Open(env, []Secret{
+		{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP},
+		{Env: "CHAT_AGENT_GEMINI_CREDENTIALS", Hosts: GoogleHosts, Mint: MintGemini},
+	})
 	defer closer()
 	assert.Empty(t, env)
 	assert.Equal(t, "http://bot/credentials", agent[URLEnv])
+	assert.NotEmpty(t, agent[TokenEnv])
 	assert.NotContains(t, agent, "GIT_CONFIG_COUNT")
+	assert.True(t, strings.HasPrefix(agent[GCPEnv], "chatagent"))
+	var gemini map[string]any
+	require.NoError(t, json.Unmarshal([]byte(agent["CHAT_AGENT_GEMINI_CREDENTIALS"]), &gemini))
+	assert.NotContains(t, gemini, "refresh_token")
+	assert.Equal(t, "Bearer", gemini["token_type"])
+	assert.Equal(t, float64(4102444800000), gemini["expiry_date"])
+	assert.Len(t, p.standsFor("oauth2.googleapis.com"), 2)
+	assert.Empty(t, p.standsFor("googleapis.com.evil.example"))
+}
+
+func TestGKE(t *testing.T) {
+	c := &clock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	minted, found := 0, 0
+	var mintErr, findErr error
+	p := New(Config{URL: "http://bot/credentials", Now: c.now,
+		Mint: Minters{MintGCP: func(_ context.Context, login string) (Token, error) {
+			if mintErr != nil {
+				return Token{}, mintErr
+			}
+			minted++
+			assert.Equal(t, "login", login)
+			return Token{Value: "access" + string(rune('0'+minted)), Expiry: c.at.Add(time.Hour)}, nil
+		}},
+		Clusters: func(_ context.Context, access, project, location, name string) (Cluster, error) {
+			if findErr != nil {
+				return Cluster{}, findErr
+			}
+			found++
+			return Cluster{URL: "https://" + project + "-" + location + "-" + name + "-" + access, CA: x509.NewCertPool()}, nil
+		}})
+	agent, closer := p.Open(map[string]string{GCPEnv: "login"}, []Secret{{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP}})
+	defer closer()
 	token := agent[TokenEnv]
 
-	access, err := p.Google(context.Background(), token)
+	cluster, access, err := p.GKE(context.Background(), token, "p", "l", "c")
 	require.NoError(t, err)
-	assert.Equal(t, "access1", access.Value)
-	c.at = c.at.Add(50 * time.Minute)
-	access, err = p.Google(context.Background(), token)
+	assert.Equal(t, "https://p-l-c-access1", cluster.URL)
+	assert.Equal(t, "access1", access)
+	c.at = c.at.Add(56 * time.Minute)
+	cluster, access, err = p.GKE(context.Background(), token, "p", "l", "c")
 	require.NoError(t, err)
-	assert.Equal(t, "access1", access.Value)
-	c.at = c.at.Add(6 * time.Minute)
-	access, err = p.Google(context.Background(), token)
-	require.NoError(t, err)
-	assert.Equal(t, "access2", access.Value)
+	assert.Equal(t, "https://p-l-c-access1", cluster.URL, "a cluster is looked up once")
+	assert.Equal(t, "access2", access, "the token is made again near its expiry")
+	assert.Equal(t, 1, found)
 
-	_, err = p.Git(token, "gitlab")
-	assert.True(t, boosterrors.IsForbidden(err))
-	fail = true
+	findErr = boosterrors.NewNotFound(nil, "no cluster")
+	_, _, err = p.GKE(context.Background(), token, "p", "l", "other")
+	assert.Equal(t, findErr, err)
+	mintErr = errors.New("refused")
 	c.at = c.at.Add(time.Hour)
-	_, err = p.Google(context.Background(), token)
+	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
 	assert.EqualError(t, err, "refused")
 }
 
-func TestProvide(t *testing.T) {
-	p := Provide(&Options{URL: "http://bot/credentials"}, nil)
-	assert.Equal(t, "http://bot/credentials", p.url)
-	assert.Len(t, p.hosts, len(Hosts))
+func TestStandResolve(t *testing.T) {
+	c := &clock{at: time.Now()}
+	s := &stand{value: "v"}
+	value, err := s.resolve(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "v", value)
+	assert.Equal(t, "v", s.known())
+
+	login := &stand{login: "l", now: c.now, mint: func(context.Context, string) (Token, error) {
+		return Token{Value: "a", Expiry: c.at.Add(time.Hour)}, nil
+	}}
+	assert.Empty(t, login.known(), "nothing sent yet")
+	value, err = login.resolve(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "a", value)
+	assert.Equal(t, "a", login.known())
+}
+
+func TestCovers(t *testing.T) {
+	hosts := []string{"api.example.com", ".googleapis.com"}
+	assert.True(t, covers(hosts, "API.example.com"))
+	assert.True(t, covers(hosts, "oauth2.googleapis.com"))
+	assert.False(t, covers(hosts, "googleapis.com"))
+	assert.False(t, covers(hosts, "example.com"))
+	assert.False(t, covers(nil, "example.com"))
 }

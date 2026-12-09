@@ -1,5 +1,5 @@
 // Package credentials serves /credentials in the Pub/Sub app: the bot's credential proxy for
-// the agent's git, gcloud and kubectl, on the pod's own port, as the HTTP app serves it.
+// the agent's git and kubectl, on the pod's own port, as the HTTP app serves it.
 package credentials
 
 import (
@@ -27,14 +27,13 @@ func (h *Handler) Git(c echo.Context) error {
 	return h.chat.Git(c)
 }
 
-// Token answers a Google access token of the person, as text.
-// @REST(method=GET, path=/credentials/gcp/token, app=chat-agent-pubsub)
-func (h *Handler) Token(c echo.Context) error {
-	return h.chat.Token(c)
-}
-
-// Kubernetes answers a Google access token of the person as a kubectl ExecCredential.
-// @REST(method=GET, path=/credentials/gcp/kubernetes, app=chat-agent-pubsub)
-func (h *Handler) Kubernetes(c echo.Context) error {
-	return h.chat.Kubernetes(c)
+// GKE sends a kubectl request to a GKE cluster, with the person's Google access token instead
+// of the question's token.
+// @REST(method=GET, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent-pubsub)
+// @REST(method=POST, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent-pubsub)
+// @REST(method=PUT, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent-pubsub)
+// @REST(method=PATCH, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent-pubsub)
+// @REST(method=DELETE, path=/credentials/gke/:project/:location/:cluster/*, app=chat-agent-pubsub)
+func (h *Handler) GKE(c echo.Context) error {
+	return h.chat.GKE(c)
 }

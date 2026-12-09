@@ -4,6 +4,7 @@ package gcp
 
 import (
 	"sync"
+	"time"
 
 	"github.com/xgodev/boost/wrapper/config"
 	"go.uber.org/fx"
@@ -16,7 +17,11 @@ const optionsRoot = "internal.pkg.client.login.gcp"
 
 func init() {
 	// env INTERNAL_PKG_CLIENT_LOGIN_GCP_TOKEN__URL
-	config.Add(optionsRoot+".tokenUrl", "https://oauth2.googleapis.com/token", "Google's token endpoint, the only one a person's Google Cloud login is sent to")
+	config.Add(optionsRoot+".tokenUrl", "https://oauth2.googleapis.com/token", "Google's token endpoint, the only one a person's Google login is sent to")
+	// env INTERNAL_PKG_CLIENT_LOGIN_GCP_CONTAINER__URL
+	config.Add(optionsRoot+".containerUrl", "https://container.googleapis.com", "the GKE API, where the clusters kubectl reaches through the bot are found")
+	// env INTERNAL_PKG_CLIENT_LOGIN_GCP_TIMEOUT
+	config.Add(optionsRoot+".timeout", 30*time.Second, "how long finding a cluster may take")
 }
 
 var optionsOnce sync.Once

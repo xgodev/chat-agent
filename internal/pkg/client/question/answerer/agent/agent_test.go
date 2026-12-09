@@ -17,7 +17,13 @@ import (
 )
 
 // bot is the credential proxy of the tests.
-var bot = proxy.New("http://bot/credentials", nil, time.Now, proxy.Hosts...)
+var bot = proxy.New(proxy.Config{URL: "http://bot/credentials", EgressURL: "http://127.0.0.1:8089", Hosts: proxy.Hosts})
+
+// stored are the credential kinds of the tests: a git host token and a Google Cloud login.
+var stored = entity.Command{Tokens: map[string]entity.CredentialKind{
+	"gitlab": {Name: "gitlab", Env: "GITLAB_TOKEN"},
+	"gcp":    {Name: "gcp", Env: proxy.GCPEnv},
+}}
 
 // market makes a marketplace with one plugin that mentions a site.
 func market(t *testing.T) string {
@@ -38,15 +44,17 @@ func market(t *testing.T) string {
 func TestPrepare(t *testing.T) {
 	root := market(t)
 	w, err := Prepare(root, entity.Question{
-		Env:   map[string]string{entity.RequesterEnv: "ann@example.com", "TOKEN": "x", "GITLAB_TOKEN": "g", proxy.GCPEnv: "{}"},
-		Files: []entity.File{{Name: "../a.txt", Content: []byte("a")}},
+		Env:     map[string]string{entity.RequesterEnv: "ann@example.com", "TOKEN": "x", "GITLAB_TOKEN": "g", proxy.GCPEnv: "{}"},
+		Files:   []entity.File{{Name: "../a.txt", Content: []byte("a")}},
+		Command: stored,
 	}, bot)
 	require.NoError(t, err)
 	assert.Equal(t, "ann@example.com", w.Requester)
 	assert.Equal(t, "x", w.Env["TOKEN"])
-	assert.NotContains(t, w.Env, "GITLAB_TOKEN")
-	assert.NotContains(t, w.Env, proxy.GCPEnv)
+	assert.NotEqual(t, "g", w.Env["GITLAB_TOKEN"], "the agent gets a stand-in")
+	assert.NotEqual(t, "{}", w.Env[proxy.GCPEnv], "the agent gets a stand-in")
 	assert.Equal(t, "2", w.Env["GIT_CONFIG_COUNT"])
+	assert.Equal(t, bot.CA(), w.Env[proxy.CAEnv])
 	assert.Equal(t, "http://bot/credentials", w.Env[proxy.URLEnv])
 	token := w.Env[proxy.TokenEnv]
 	_, err = bot.Git(token, "gitlab")

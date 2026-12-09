@@ -77,6 +77,7 @@ func Module() fx.Option {
 		gen_ai_e068d382.ProvideModule(),
 		gen_gcp_79b65e57.OptionsModule(),
 		gen_gcp_79b65e57.ProvideModule(),
+		gen_gcp_79b65e57.ProvideClustersModule(),
 		impl_replier_0b83fd96.ReplierImplementationModule(),
 		gen_agent_a86cddf6.OptionsModule(),
 		impl_verifier_93a10466.VerifierImplementationModule(),
