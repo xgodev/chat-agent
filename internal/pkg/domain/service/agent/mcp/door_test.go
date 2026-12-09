@@ -19,7 +19,7 @@ func door() *Door {
 }
 
 func call(d *Door, server, token, body string) (int, string) {
-	status, reply := d.Handle(context.Background(), server, token, []byte(body))
+	status, reply := d.Handle(context.Background(), server, token, 1002, []byte(body))
 	if reply == nil {
 		return status, ""
 	}
@@ -29,9 +29,12 @@ func call(d *Door, server, token, body string) (int, string) {
 
 func TestDoor(t *testing.T) {
 	d := door()
-	endpoints, closeIt := d.Open("ana@x.com")
+	endpoints, closeIt := d.Open("ana@x.com", 1002)
 	token := endpoints["chat"].Token
 	assert.Equal(t, "http://bot/mcp/chat", endpoints["chat"].URL)
+
+	status, _ := d.Handle(context.Background(), "chat", token, 1003, []byte(`{"jsonrpc": "2.0", "id": 1, "method": "ping"}`))
+	assert.Equal(t, http.StatusUnauthorized, status, "the token sent by another question's user is refused")
 
 	status, body := call(d, "chat", token, `{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}`)
 	assert.Equal(t, http.StatusOK, status)

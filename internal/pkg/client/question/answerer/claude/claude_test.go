@@ -115,7 +115,8 @@ func TestAsk(t *testing.T) {
 	var config struct {
 		MCPServers map[string]map[string]any `json:"mcpServers"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(flag("--mcp-config")), &config))
+	assert.NotContains(t, args, "--mcp-config", "the MCP config holds tokens: never on the command line")
+	require.NoError(t, json.Unmarshal([]byte(c.env[session.MCPConfigEnv]), &config))
 	jira := config.MCPServers["jira"]
 	assert.Equal(t, "https://jira/mcp", jira["url"])
 	assert.Regexp(t, "^Bearer chatagent", jira["headers"].(map[string]any)["Authorization"], "the agent gets a stand-in")

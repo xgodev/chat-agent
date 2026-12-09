@@ -29,7 +29,7 @@ spec:
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       initContainers:
-        # The agent user (uid 1001) may not reach the metadata server{{ if $kubernetesStore }} nor the cluster API{{ end }}.
+        # The agent users (uids 1001-1033) may not reach the metadata server{{ if $kubernetesStore }} nor the cluster API{{ end }}.
         - name: block-agent
           image: {{ include "chat-agent.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -40,9 +40,9 @@ spec:
             - sh
             - -c
             - >-
-              iptables -A OUTPUT -m owner --uid-owner 1001 -d 169.254.0.0/16 -j REJECT
+              iptables -A OUTPUT -m owner --uid-owner 1001-1033 -d 169.254.0.0/16 -j REJECT
               {{- if $kubernetesStore }}
-              && iptables -A OUTPUT -m owner --uid-owner 1001 -d "$KUBERNETES_SERVICE_HOST" -j REJECT
+              && iptables -A OUTPUT -m owner --uid-owner 1001-1033 -d "$KUBERNETES_SERVICE_HOST" -j REJECT
               {{- end }}
       containers:
         - name: chat-agent

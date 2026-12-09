@@ -38,7 +38,7 @@ func TestServe(t *testing.T) {
 	door := mcp.New("http://bot/mcp", mcp.Server{Name: "chat", Tools: []mcp.Tool{{
 		Name: "x", Call: func(context.Context, string, map[string]any) mcp.Result { return mcp.Result{} },
 	}}})
-	endpoints, closeIt := door.Open("ana@x.com")
+	endpoints, closeIt := door.Open("ana@x.com", 1002)
 	defer closeIt()
 	token := endpoints["chat"].Token
 
@@ -52,6 +52,11 @@ func TestServe(t *testing.T) {
 
 	code, _ = serve(door, "wrong", `{}`)
 	assert.Equal(t, http.StatusUnauthorized, code)
+
+	userOf = func(*http.Request) int { return 1003 }
+	code, _ = serve(door, token, `{"jsonrpc": "2.0", "id": 1, "method": "ping"}`)
+	userOf = func(*http.Request) int { return 1002 }
+	assert.Equal(t, http.StatusUnauthorized, code, "the token sent by another question's user is refused")
 
 	code, body = serve(door, token, failingBody{})
 	assert.Equal(t, http.StatusBadRequest, code)

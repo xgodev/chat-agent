@@ -48,6 +48,9 @@ const (
 	// GeminiProjectEnv is the asking person's Google Cloud project, whose Gemini Code Assist
 	// answers (their gemini_project credential).
 	GeminiProjectEnv = entity.GeminiProjectEnv
+	// MCPConfigEnv is, for Claude, the --mcp-config JSON (the MCP servers and their tokens),
+	// which goes to a file of the question: never on a command line, which every user reads.
+	MCPConfigEnv = "CHAT_AGENT_MCP_CONFIG"
 	// QuestionEnv is the question, which goes to the CLI's stdin: never on a command line,
 	// which process monitors log.
 	QuestionEnv = "CHAT_AGENT_QUESTION"
@@ -59,7 +62,7 @@ const Gemini = "gemini"
 var kept = map[string]bool{
 	proxy.URLEnv: true, proxy.TokenEnv: true, proxy.CAEnv: true, proxy.GCPEnv: true, SessionDirEnv: true, SessionIDEnv: true, OutputEnv: true, IAEnv: true,
 	GeminiLoginEnv: true, InstructionsEnv: true, SkillsEnv: true, GeminiSettingsEnv: true,
-	GeminiProjectEnv: true, InstructionsFileEnv: true, QuestionEnv: true,
+	GeminiProjectEnv: true, InstructionsFileEnv: true, QuestionEnv: true, MCPConfigEnv: true,
 }
 
 // gcloud is the Google Cloud CLI, which the session wraps.
@@ -157,7 +160,7 @@ func gcpEnv(f *files, access, url, token, secrets, self, path string) map[string
 	}
 	if real := which(gcloud, path); real != "" {
 		f.write(filepath.Join(bin, gcloud), "#!/bin/sh\n"+quote(real)+" \"$@\"\ncode=$?\n"+
-			quote(self)+" "+KubeconfigCommand+" "+quote(kubeconfig)+" "+quote(url)+" "+quote(token)+
+			proxy.TokenEnv+"="+quote(token)+" "+quote(self)+" "+KubeconfigCommand+" "+quote(kubeconfig)+" "+quote(url)+
 			"\nexit $code\n", 0o755)
 	}
 	return env

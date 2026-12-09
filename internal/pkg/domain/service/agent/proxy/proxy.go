@@ -125,6 +125,7 @@ type Secret struct {
 
 // stand is the value behind one stand-in.
 type stand struct {
+	user   int
 	hosts  []string
 	value  string
 	login  string
@@ -181,6 +182,7 @@ func covers(hosts []string, host string) bool {
 
 // grant is what one question may use.
 type grant struct {
+	user     int
 	git      map[string]string
 	gcp      *stand
 	stands   []string
@@ -275,10 +277,11 @@ func (p *Proxy) Secrets(kinds map[string]entity.CredentialKind) []Secret {
 }
 
 // Open takes secrets out of env and returns the env that has the agent use them through the
-// proxy, and the close that makes its stand-ins and token invalid. A secret with no hosts is
-// only taken out. With no secret in env, both do nothing.
-func (p *Proxy) Open(env map[string]string, secrets []Secret) (map[string]string, func()) {
-	g := &grant{git: map[string]string{}, clusters: map[string]Cluster{}}
+// proxy, and the close that makes its stand-ins and token invalid. The stand-ins and the token
+// work only from user, the uid the question runs as: another question that reads them cannot
+// use them. A secret with no hosts is only taken out. With no secret in env, both do nothing.
+func (p *Proxy) Open(env map[string]string, secrets []Secret, user int) (map[string]string, func()) {
+	g := &grant{user: user, git: map[string]string{}, clusters: map[string]Cluster{}}
 	agent := map[string]string{}
 	stands := map[string]*stand{}
 	for _, secret := range secrets {
@@ -328,7 +331,7 @@ func (p *Proxy) take(env map[string]string, secret Secret, g *grant, agent map[s
 	if len(secret.Hosts) == 0 {
 		return
 	}
-	s := &stand{hosts: secret.Hosts, value: value, now: p.Now}
+	s := &stand{user: g.user, hosts: secret.Hosts, value: value, now: p.Now}
 	if secret.Mint != "" {
 		s.value, s.login, s.mint = "", value, p.Mint[secret.Mint]
 	}
@@ -391,11 +394,11 @@ type Upstream struct {
 	User, Password string
 }
 
-// Git returns the upstream of host for the question of token: Unauthorized for a token of no
-// running question, NotFound for a host the proxy does not reach and Forbidden for one whose
+// Git returns the upstream of host for the question of token, sent by user: Unauthorized for a
+// token of no running question or of another user's question, NotFound for a host the proxy does not reach and Forbidden for one whose
 // token the person did not save.
-func (p *Proxy) Git(token, host string) (Upstream, error) {
-	g, err := p.grant(token)
+func (p *Proxy) Git(token, host string, user int) (Upstream, error) {
+	g, err := p.grant(token, user)
 	if err != nil {
 		return Upstream{}, err
 	}
@@ -410,11 +413,11 @@ func (p *Proxy) Git(token, host string) (Upstream, error) {
 	return Upstream{URL: known.URL, User: known.User, Password: password}, nil
 }
 
-// GKE returns the cluster of the question of token and a Google access token of its person:
-// Unauthorized for a token of no running question, Forbidden when the person saved no Google
+// GKE returns the cluster of the question of token, sent by user, and a Google access token of
+// its person: Unauthorized for a token of no running question or of another user's question, Forbidden when the person saved no Google
 // Cloud login, and the mint's or the lookup's error. A cluster is looked up once per question.
-func (p *Proxy) GKE(ctx context.Context, token, project, location, name string) (Cluster, string, error) {
-	g, err := p.grant(token)
+func (p *Proxy) GKE(ctx context.Context, token string, user int, project, location, name string) (Cluster, string, error) {
+	g, err := p.grant(token, user)
 	if err != nil {
 		return Cluster{}, "", err
 	}
@@ -438,23 +441,23 @@ func (p *Proxy) GKE(ctx context.Context, token, project, location, name string) 
 	return cluster, access, nil
 }
 
-func (p *Proxy) grant(token string) (*grant, error) {
+func (p *Proxy) grant(token string, user int) (*grant, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	g, ok := p.open[token]
-	if !ok {
+	if !ok || g.user != user {
 		return nil, errors.NewUnauthorized(nil, "invalid token")
 	}
 	return g, nil
 }
 
-// standsFor returns the stand-ins sent to host now, by stand-in.
-func (p *Proxy) standsFor(host string) map[string]*stand {
+// standsFor returns the stand-ins user may send to host now, by stand-in.
+func (p *Proxy) standsFor(host string, user int) map[string]*stand {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	found := map[string]*stand{}
 	for standIn, s := range p.stands {
-		if s.covers(host) {
+		if s.user == user && s.covers(host) {
 			found[standIn] = s
 		}
 	}

@@ -9,7 +9,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/peer"
 )
+
+// userOf returns the uid that opened the connection of a request; tests replace it.
+var userOf = peer.Of
 
 // maxSwapBody is the biggest request body the egress proxy reads to swap stand-ins; a bigger
 // one (an upload) goes on as it is.
@@ -18,8 +23,8 @@ const maxSwapBody = 32 << 20
 // dialTimeout is how long reaching a host may take.
 const dialTimeout = 30 * time.Second
 
-// Egress returns the handler of the agent's HTTPS proxy (HTTPS_PROXY). A CONNECT to a host
-// some question's credential is for is opened: the proxy shows a certificate of its own
+// Egress returns the handler of the agent's HTTPS proxy (HTTPS_PROXY). A CONNECT to a host a
+// credential of the question of the connecting user (peer.Of) is for is opened: the proxy shows a certificate of its own
 // authority, swaps the stand-ins for the values in the request and the values back for the
 // stand-ins in the answer. A CONNECT to any other host is tunneled as it is.
 func (p *Proxy) Egress() http.Handler {
@@ -28,13 +33,13 @@ func (p *Proxy) Egress() http.Handler {
 			http.Error(w, "only CONNECT", http.StatusMethodNotAllowed)
 			return
 		}
-		host := r.URL.Hostname()
+		host, user := r.URL.Hostname(), userOf(r)
 		hijacker, ok := w.(http.Hijacker)
 		if !ok {
 			http.Error(w, "no hijack", http.StatusInternalServerError)
 			return
 		}
-		if len(p.standsFor(host)) == 0 {
+		if len(p.standsFor(host, user)) == 0 {
 			p.tunnel(w, hijacker, r.Host)
 			return
 		}
@@ -51,7 +56,7 @@ func (p *Proxy) Egress() http.Handler {
 			},
 		})
 		listener := &oneConn{conn: secure, done: make(chan struct{})}
-		server := &http.Server{Handler: p.forward(r.Host), ReadHeaderTimeout: dialTimeout}
+		server := &http.Server{Handler: p.forward(r.Host, user), ReadHeaderTimeout: dialTimeout}
 		_ = server.Serve(listener)
 	})
 }
@@ -81,11 +86,11 @@ func (p *Proxy) tunnel(w http.ResponseWriter, hijacker http.Hijacker, address st
 	wait.Wait()
 }
 
-// forward sends a request the agent made to address on, with the stand-ins swapped.
-func (p *Proxy) forward(address string) http.Handler {
+// forward sends a request the agent made to address on, with the stand-ins of user swapped.
+func (p *Proxy) forward(address string, user int) http.Handler {
 	host, _, _ := net.SplitHostPort(address)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stands := p.standsFor(host)
+		stands := p.standsFor(host, user)
 		var body []byte
 		swapBody := r.ContentLength >= 0 && r.ContentLength <= maxSwapBody
 		if swapBody {

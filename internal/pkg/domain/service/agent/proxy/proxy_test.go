@@ -49,7 +49,7 @@ func TestSecrets(t *testing.T) {
 func TestOpenWithoutSecrets(t *testing.T) {
 	p := bot()
 	env := map[string]string{"TOKEN": "x", "NOTES": "n"}
-	agent, closer := p.Open(env, []Secret{{Env: "NOTES"}, {Env: "ABSENT", Hosts: []string{"a"}}})
+	agent, closer := p.Open(env, []Secret{{Env: "NOTES"}, {Env: "ABSENT", Hosts: []string{"a"}}}, ann)
 	closer()
 	assert.Empty(t, agent)
 	assert.Equal(t, map[string]string{"TOKEN": "x"}, env, "a credential with no hosts never reaches the agent")
@@ -60,7 +60,7 @@ func TestOpenGit(t *testing.T) {
 	p := bot()
 	env := map[string]string{"GITLAB_TOKEN": "g", "BITBUCKET_TOKEN": "b", "TOKEN": "x"}
 	secrets := []Secret{{Env: "GITLAB_TOKEN", Hosts: []string{"gitlab.com"}, Sample: "glpat-"}, {Env: "BITBUCKET_TOKEN"}}
-	agent, closer := p.Open(env, secrets)
+	agent, closer := p.Open(env, secrets, ann)
 	assert.Equal(t, map[string]string{"TOKEN": "x"}, env)
 	token := agent["GIT_CONFIG_VALUE_2"][len("Authorization: Bearer "):]
 	standIn := agent["GITLAB_TOKEN"]
@@ -82,42 +82,60 @@ func TestOpenGit(t *testing.T) {
 		"NODE_USE_ENV_PROXY":  "1",
 		CAEnv:                 p.CA(),
 	}, agent)
-	assert.Len(t, p.standsFor("gitlab.com"), 1)
+	assert.Len(t, p.standsFor("gitlab.com", ann), 1)
 
-	upstream, err := p.Git(token, "gitlab")
+	upstream, err := p.Git(token, "gitlab", ann)
 	require.NoError(t, err)
 	assert.Equal(t, Upstream{URL: "https://gitlab.com", User: "oauth2", Password: "g"}, upstream)
-	_, err = p.Git(token, "github")
+	_, err = p.Git(token, "github", ann)
 	assert.True(t, boosterrors.IsNotFound(err))
-	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
+	_, _, err = p.GKE(context.Background(), token, ann, "p", "l", "c")
 	assert.True(t, boosterrors.IsForbidden(err))
 
 	closer()
-	_, err = p.Git(token, "gitlab")
+	_, err = p.Git(token, "gitlab", ann)
 	assert.True(t, boosterrors.IsUnauthorized(err))
-	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
+	_, _, err = p.GKE(context.Background(), token, ann, "p", "l", "c")
 	assert.True(t, boosterrors.IsUnauthorized(err))
-	assert.Empty(t, p.standsFor("gitlab.com"))
+	assert.Empty(t, p.standsFor("gitlab.com", ann))
 }
 
 func TestQuestionsApart(t *testing.T) {
 	p := bot()
-	ann, closeAnn := p.Open(map[string]string{"GITLAB_TOKEN": "ann"}, []Secret{{Env: "GITLAB_TOKEN"}})
+	annEnv, closeAnn := p.Open(map[string]string{"GITLAB_TOKEN": "ann", "JIRA": "j"},
+		[]Secret{{Env: "GITLAB_TOKEN"}, {Env: "JIRA", Hosts: []string{"jira.example.com"}}}, ann)
 	defer closeAnn()
-	bob, closeBob := p.Open(map[string]string{"BITBUCKET_TOKEN": "bob"}, []Secret{{Env: "BITBUCKET_TOKEN"}})
+	bobEnv, closeBob := p.Open(map[string]string{"BITBUCKET_TOKEN": "bob", "JIRA": "k"},
+		[]Secret{{Env: "BITBUCKET_TOKEN"}, {Env: "JIRA", Hosts: []string{"jira.example.com"}}}, bob)
 	defer closeBob()
-	annToken := ann["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
-	bobToken := bob["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
+	annToken := annEnv["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
+	bobToken := bobEnv["GIT_CONFIG_VALUE_1"][len("Authorization: Bearer "):]
 	assert.NotEqual(t, annToken, bobToken)
-	upstream, err := p.Git(annToken, "gitlab")
+	upstream, err := p.Git(annToken, "gitlab", ann)
 	require.NoError(t, err)
 	assert.Equal(t, "ann", upstream.Password)
-	_, err = p.Git(annToken, "bitbucket")
+	_, err = p.Git(annToken, "bitbucket", ann)
 	assert.True(t, boosterrors.IsForbidden(err))
-	_, err = p.Git(bobToken, "gitlab")
-	assert.True(t, boosterrors.IsForbidden(err))
-	_, err = p.Git("", "gitlab")
+	_, err = p.Git("", "gitlab", ann)
 	assert.True(t, boosterrors.IsUnauthorized(err))
+	_, err = p.Git(bobToken, "bitbucket", ann)
+	assert.True(t, boosterrors.IsUnauthorized(err), "bob's token sent by ann's user is refused")
+	_, _, err = p.GKE(context.Background(), bobToken, ann, "p", "l", "c")
+	assert.True(t, boosterrors.IsUnauthorized(err))
+	upstream, err = p.Git(bobToken, "bitbucket", bob)
+	require.NoError(t, err)
+	assert.Equal(t, "bob", upstream.Password)
+	annStands, bobStands := p.standsFor("jira.example.com", ann), p.standsFor("jira.example.com", bob)
+	assert.Equal(t, []string{annEnv["JIRA"]}, keys(annStands), "ann's user may send only ann's stand-in")
+	assert.Equal(t, []string{bobEnv["JIRA"]}, keys(bobStands))
+}
+
+func keys(stands map[string]*stand) []string {
+	var result []string
+	for key := range stands {
+		result = append(result, key)
+	}
+	return result
 }
 
 func TestOpenLogins(t *testing.T) {
@@ -126,7 +144,7 @@ func TestOpenLogins(t *testing.T) {
 	agent, closer := p.Open(env, []Secret{
 		{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP},
 		{Env: "CHAT_AGENT_GEMINI_CREDENTIALS", Hosts: GoogleHosts, Mint: MintGemini},
-	})
+	}, ann)
 	defer closer()
 	assert.Empty(t, env)
 	assert.Equal(t, "http://bot/credentials", agent[URLEnv])
@@ -138,8 +156,8 @@ func TestOpenLogins(t *testing.T) {
 	assert.NotContains(t, gemini, "refresh_token")
 	assert.Equal(t, "Bearer", gemini["token_type"])
 	assert.Equal(t, float64(4102444800000), gemini["expiry_date"])
-	assert.Len(t, p.standsFor("oauth2.googleapis.com"), 2)
-	assert.Empty(t, p.standsFor("googleapis.com.evil.example"))
+	assert.Len(t, p.standsFor("oauth2.googleapis.com", ann), 2)
+	assert.Empty(t, p.standsFor("googleapis.com.evil.example", ann))
 }
 
 func TestGKE(t *testing.T) {
@@ -162,27 +180,27 @@ func TestGKE(t *testing.T) {
 			found++
 			return Cluster{URL: "https://" + project + "-" + location + "-" + name + "-" + access, CA: x509.NewCertPool()}, nil
 		}})
-	agent, closer := p.Open(map[string]string{GCPEnv: "login"}, []Secret{{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP}})
+	agent, closer := p.Open(map[string]string{GCPEnv: "login"}, []Secret{{Env: GCPEnv, Hosts: GoogleHosts, Mint: MintGCP}}, ann)
 	defer closer()
 	token := agent[TokenEnv]
 
-	cluster, access, err := p.GKE(context.Background(), token, "p", "l", "c")
+	cluster, access, err := p.GKE(context.Background(), token, ann, "p", "l", "c")
 	require.NoError(t, err)
 	assert.Equal(t, "https://p-l-c-access1", cluster.URL)
 	assert.Equal(t, "access1", access)
 	c.at = c.at.Add(56 * time.Minute)
-	cluster, access, err = p.GKE(context.Background(), token, "p", "l", "c")
+	cluster, access, err = p.GKE(context.Background(), token, ann, "p", "l", "c")
 	require.NoError(t, err)
 	assert.Equal(t, "https://p-l-c-access1", cluster.URL, "a cluster is looked up once")
 	assert.Equal(t, "access2", access, "the token is made again near its expiry")
 	assert.Equal(t, 1, found)
 
 	findErr = boosterrors.NewNotFound(nil, "no cluster")
-	_, _, err = p.GKE(context.Background(), token, "p", "l", "other")
+	_, _, err = p.GKE(context.Background(), token, ann, "p", "l", "other")
 	assert.Equal(t, findErr, err)
 	mintErr = errors.New("refused")
 	c.at = c.at.Add(time.Hour)
-	_, _, err = p.GKE(context.Background(), token, "p", "l", "c")
+	_, _, err = p.GKE(context.Background(), token, ann, "p", "l", "c")
 	assert.EqualError(t, err, "refused")
 }
 

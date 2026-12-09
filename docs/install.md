@@ -84,14 +84,18 @@ command is `/usr/local/bin/chat-agent` (HTTP, port `BOOST_FACTORY_ECHO_PORT`, de
 8080); the Pub/Sub door and the indexer are the same image with the command
 `/usr/local/bin/chat-agent-pubsub` or `/usr/local/bin/chat-agent-indexer`. The container runs as user `bot` (uid 1000).
 
-### Two users
+### The users
 
 - `bot` (uid 1000) runs the server and holds the pod's cloud identity.
-- `agent` (uid 1001) runs the CLI of each question. `/usr/local/bin/claude-agent` switches
-  to it with a `setpriv` that only the `bot` group may run, clears the groups and drops
-  every capability, so the agent never becomes `bot` again. Its `HOME` is
-  `CHAT_AGENT_AGENT_HOME` (default `/home/agent`); keep it on a volume and the plugins
-  installed there survive a restart.
+- `agent` (uid 1001) installs the plugins. Its `HOME` is `CHAT_AGENT_AGENT_HOME` (default
+  `/home/agent`); keep it on a volume and the plugins installed there survive a restart.
+- `agent1`..`agent32` (uids 1002-1033) run the questions: each running question gets one of
+  its own, so no question reads another's `/proc/<pid>/environ`, files or `HOME`. At most 32
+  questions run at once (`INTERNAL_PKG_DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT`
+  must stay at or below it).
+- `/usr/local/bin/claude-agent` switches to the question's user with a `setpriv` that only
+  the `bot` group may run, drops the bot's groups and every capability, so the agent never
+  becomes `bot` again.
 
 The agent must not reach the metadata server, or it would get the pod's token. The pod
 does that with an iptables rule (see the pod below). The bot also removes its own
@@ -151,11 +155,11 @@ stores](configuration.md#token-stores)). What each store needs:
 
 - `kubernetes`: the pod's own account may handle Secrets in the token namespace
   (`INTERNAL_PKG_DATASTORE_CREDENTIAL_KUBERNETES_NAMESPACE`, default the pod's). Keep that namespace for the bot: who
-  can read Secrets there reads every user token. For the same reason the agent (uid 1001)
+  can read Secrets there reads every user token. For the same reason the agent users (uids 1001-1033)
   must not reach the cluster API with the pod's account. The chart (section 5) creates the
   Role below and blocks the API for the agent; without the chart, add an init container whose
   command is
-  `sh -c 'iptables -A OUTPUT -m owner --uid-owner 1001 -d "$KUBERNETES_SERVICE_HOST" -j REJECT'`.
+  `sh -c 'iptables -A OUTPUT -m owner --uid-owner 1001-1033 -d "$KUBERNETES_SERVICE_HOST" -j REJECT'`.
 
   ```yaml
   apiVersion: rbac.authorization.k8s.io/v1
@@ -241,7 +245,7 @@ helm install chat-agent oci://ghcr.io/xgodev/charts/chat-agent --version 0.1.0 -
 What the chart deploys:
 
 - The chat Deployment, with the init container that refuses the metadata server to the agent
-  user (uid 1001), and also the cluster API when `tokenStore.type` is `kubernetes`.
+  users (uids 1001-1033), and also the cluster API when `tokenStore.type` is `kubernetes`.
 - Its Service (http mode; none in `chat.mode: pubsub`) and, with `ingress.enabled`, the Ingress.
 - The ServiceAccount, and for the `kubernetes` token store the Role and RoleBinding of section 3,
   in `tokenStore.namespace` (default the release namespace).

@@ -105,12 +105,26 @@ func (p Process) run(args []string, env map[string]string) (int, error) {
 		f.copyDir(attachments, filepath.Join(workdir, entity.FilesFolder))
 	}
 	full := questionEnv(f, userEnv, secrets, p.Self)
+	temp := filepath.Join(root, "tmp")
+	f.mkdir(temp, 0o700)
+	full["TMPDIR"] = temp
+	if config := take(full, MCPConfigEnv); config != "" {
+		file := filepath.Join(secrets, "mcp.json")
+		f.write(file, config, 0o600)
+		args = append(append([]string{}, args...), "--mcp-config", file)
+	}
 	program, project, saved := p.CLI, "", ""
 	if gemini {
 		project = geminiSetup(f, full, workdir, secrets, text)
 		program = or(program, which(Gemini, full["PATH"]), Gemini)
 		saved = "session-resumed-" + prefix(session, 8) + ".jsonl"
 	} else {
+		if question == "" {
+			// A plugin command of the bot: it installs where the questions read.
+			defer share(full["HOME"])
+		} else {
+			claudeHome(f, full, secrets)
+		}
 		f.write(filepath.Join(workdir, "CLAUDE.md"), text, 0o644)
 		project = filepath.Join(projects(full), ProjectKey(workdir))
 		program = or(program, which("claude", full["PATH"]), "claude")
@@ -201,6 +215,50 @@ func geminiSetup(f *files, env map[string]string, workdir, secrets, instructions
 	// The CLI relaunches itself with a bigger heap: a second node start (~14 s).
 	env["GEMINI_CLI_NO_RELAUNCH"] = "true"
 	return filepath.Join(config, "tmp", filepath.Base(workdir), "chats")
+}
+
+// claudeHome gives a Claude question a HOME of its own in secrets: each question runs as a
+// user of its own, which cannot write the agent's HOME, and a HOME the questions shared would
+// let one leave settings for the next. The plugins and the user settings that the bot's plugin
+// commands installed in the agent's HOME are linked, to be read.
+func claudeHome(f *files, env map[string]string, secrets string) {
+	agent := filepath.Join(env["HOME"], ".claude")
+	config := filepath.Join(secrets, "home", ".claude")
+	f.mkdir(config, 0o700)
+	for _, name := range shared {
+		if _, err := os.Lstat(filepath.Join(agent, name)); err == nil {
+			f.link(filepath.Join(agent, name), filepath.Join(config, name))
+		}
+	}
+	env["HOME"] = filepath.Dir(config)
+}
+
+// shared are what the questions read of the agent's Claude config.
+var shared = []string{"plugins", "settings.json"}
+
+// share lets the question users (group agent) read what a plugin command installed in home:
+// passing through home and its .claude, and the plugins and the user settings (a program stays
+// one they can run). Nothing else of home.
+func share(home string) {
+	config := filepath.Join(home, ".claude")
+	for _, folder := range []string{home, config} {
+		if info, err := os.Stat(folder); err == nil {
+			_ = os.Chmod(folder, info.Mode().Perm()|0o010)
+		}
+	}
+	for _, name := range shared {
+		_ = filepath.Walk(filepath.Join(config, name), func(path string, info fs.FileInfo, err error) error {
+			if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+				return nil //nolint:nilerr // reason: what cannot be read stays as it is
+			}
+			mode := fs.FileMode(0o040)
+			if info.IsDir() || info.Mode()&0o100 != 0 {
+				mode = 0o050
+			}
+			_ = os.Chmod(path, info.Mode().Perm()|mode)
+			return nil
+		})
+	}
 }
 
 // pluginName returns the name in the plugin's manifest, else its folder's name. An installed

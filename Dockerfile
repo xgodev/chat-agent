@@ -79,12 +79,24 @@ RUN curl -fsSL -o /tmp/ort.whl "$ONNXRUNTIME_WHEEL" \
 
 COPY --from=build /out/ /usr/local/bin/
 
-# bot (1000) runs the bot; agent (1001) runs the CLI of each question. The pod's iptables
-# (an initContainer of the manifest, using this image) refuses the metadata server to the
-# agent, and only the bot group can run the setpriv with cap_setuid/cap_setgid: the agent
-# never becomes bot again.
+# bot (1000) runs the bot; agent (1001) installs the plugins. Each running question runs as a
+# user of its own, agent1..agent32 (uid 1002..1033, each with a group of the same id, plus
+# group agent to read the plugins): no question reads another's /proc/<pid>/environ, files or
+# HOME. Each has a folder in /var/lib/chat-agent/questions (<uid>, bot:<uid>, 0710) where the
+# bot makes its question's folders: only that user enters it, and it cannot rename them. The
+# pod's iptables (an initContainer of the manifest, using this image) refuses the metadata
+# server to uids 1001-1033, and only the bot group can run the setpriv with
+# cap_setuid/cap_setgid: the agent never becomes bot again.
 RUN useradd --create-home --uid 1000 bot \
     && useradd --create-home --uid 1001 agent \
+    && chmod 0750 /home/agent \
+    && install -d -m 0755 /var/lib/chat-agent/questions \
+    && for uid in $(seq 1002 1033); do \
+         groupadd --gid $uid agent$((uid - 1001)) \
+         && useradd --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+              --uid $uid --gid $uid --groups agent agent$((uid - 1001)) \
+         && install -d -o bot -g $uid -m 0710 /var/lib/chat-agent/questions/$uid; \
+       done \
     && install -d -m 0755 /usr/local/libexec/chat-agent \
     && install -o root -g bot -m 0750 /usr/bin/setpriv /usr/local/libexec/chat-agent/setpriv \
     && setcap cap_setuid,cap_setgid+ep /usr/local/libexec/chat-agent/setpriv

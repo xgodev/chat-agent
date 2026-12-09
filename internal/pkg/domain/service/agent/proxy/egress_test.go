@@ -52,7 +52,7 @@ func TestEgressSwaps(t *testing.T) {
 	}))
 	defer upstream.Close()
 	p := New(Config{Transport: trusting(upstream)})
-	agent, closer := p.Open(map[string]string{"KEY": value}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}})
+	agent, closer := p.Open(map[string]string{"KEY": value}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}}, ann)
 	defer closer()
 	standIn := agent["KEY"]
 	client := egress(t, p)
@@ -88,7 +88,7 @@ func TestEgressFailures(t *testing.T) {
 	agent, closer := p.Open(map[string]string{"KEY": value, "LOGIN": "l"}, []Secret{
 		{Env: "KEY", Hosts: []string{"127.0.0.1"}},
 		{Env: "LOGIN", Hosts: []string{"127.0.0.1"}, Mint: "broken"},
-	})
+	}, ann)
 	defer closer()
 	client := egress(t, p)
 
@@ -158,7 +158,7 @@ func TestEgressRefuses(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 
 	handler.ServeHTTP(hijackless{httptest.NewRecorder()}, connect)
-	_, closer := p.Open(map[string]string{"KEY": value}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}})
+	_, closer := p.Open(map[string]string{"KEY": value}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}}, ann)
 	defer closer()
 	handler.ServeHTTP(hijackless{httptest.NewRecorder()}, connect)
 }
@@ -225,4 +225,25 @@ func TestProvide(t *testing.T) {
 	lc = fxtest.NewLifecycle(t)
 	Provide(lc, &Options{Egress: "no-such-address"}, nil, nil)
 	assert.Error(t, lc.Start(context.Background()))
+}
+
+func TestEgressSwapsOnlyTheSendersStandIns(t *testing.T) {
+	seen := make(chan string, 1)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Authorization")
+	}))
+	defer upstream.Close()
+	p := New(Config{Transport: trusting(upstream)})
+	_, closeAnn := p.Open(map[string]string{"KEY": "ann-value"}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}}, ann)
+	defer closeAnn()
+	bobEnv, closeBob := p.Open(map[string]string{"KEY": value}, []Secret{{Env: "KEY", Hosts: []string{"127.0.0.1"}}}, bob)
+	defer closeBob()
+	client := egress(t, p) // its connections come from ann's user (TestMain)
+
+	request, _ := http.NewRequest(http.MethodGet, upstream.URL, nil)
+	request.Header.Set("Authorization", "Bearer "+bobEnv["KEY"])
+	response, err := client.Do(request)
+	require.NoError(t, err)
+	_ = response.Body.Close()
+	assert.Equal(t, "Bearer "+bobEnv["KEY"], <-seen, "bob's stand-in sent by ann's user goes on as a stand-in")
 }

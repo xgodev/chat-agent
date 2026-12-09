@@ -41,7 +41,7 @@ chart does).
 | `DOMAIN_SERVICE_MARKETPLACE_LOADER_DIRECTORY` | `/tmp/marketplace` | Where the clones live |
 | `DOMAIN_SERVICE_MARKETPLACE_LOADER_REFRESH__EVERY` | `5m` | How often to look for a new commit |
 | `DOMAIN_SERVICE_MARKETPLACE_LOADER_ROOT` | — | A fixed local checkout instead of a clone; wins over the URL |
-| `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` | `4` | Questions answered at once; the others wait |
+| `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_MAX__CONCURRENT` | `4` | Questions answered at once (at most 32, the agent users of the image); the others wait |
 | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_QUESTION__TIMEOUT` | `2m` | How long a question may run, counted from when it starts |
 | `DOMAIN_SERVICE_QUESTION_ANSWERER_CHAIN_BROWSER` | — (image: `/usr/local/bin/browser-mcp`) | Command of the headless browser MCP; empty: no browser |
 | `CLIENT_QUESTION_ANSWERER_AGENT_PROGRAM` | — (image: `/usr/local/bin/claude-agent`) | What runs as the agent CLI of each question; empty echoes the question (local mode) |

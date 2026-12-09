@@ -12,8 +12,13 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/xgodev/boost/model/errors"
 
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/peer"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 )
+
+// userOf returns the uid that opened the connection of a request: a question's token works
+// only from its own user. Tests replace it.
+var userOf = peer.Of
 
 // bearer starts the Authorization header of the question's token.
 const bearer = "Bearer "
@@ -36,7 +41,7 @@ func New(credentials *proxy.Proxy) *Handler {
 // @REST(method=GET, path=/credentials/git/:host/*, server=web, app=chat-agent-web)
 // @REST(method=POST, path=/credentials/git/:host/*, server=web, app=chat-agent-web)
 func (h *Handler) Git(c echo.Context) error {
-	upstream, err := h.proxy.Git(token(c), c.Param("host"))
+	upstream, err := h.proxy.Git(token(c), c.Param("host"), userOf(c.Request()))
 	if err != nil {
 		return detail(c, err)
 	}
@@ -74,7 +79,7 @@ func (h *Handler) Git(c echo.Context) error {
 // @REST(method=PATCH, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
 // @REST(method=DELETE, path=/credentials/gke/:project/:location/:cluster/*, server=web, app=chat-agent-web)
 func (h *Handler) GKE(c echo.Context) error {
-	cluster, access, err := h.proxy.GKE(c.Request().Context(), token(c), c.Param("project"), c.Param("location"), c.Param("cluster"))
+	cluster, access, err := h.proxy.GKE(c.Request().Context(), token(c), userOf(c.Request()), c.Param("project"), c.Param("location"), c.Param("cluster"))
 	if err != nil {
 		return detail(c, err)
 	}

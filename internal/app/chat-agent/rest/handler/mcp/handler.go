@@ -8,7 +8,12 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/peer"
 )
+
+// userOf returns the uid that opened the connection of a request: a question's token works
+// only from its own user. Tests replace it.
+var userOf = peer.Of
 
 // Handler hands each MCP message to the door.
 type Handler struct {
@@ -30,7 +35,7 @@ func (h *Handler) Serve(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"detail": "unreadable body"})
 	}
 	token := strings.TrimPrefix(c.Request().Header.Get(echo.HeaderAuthorization), "Bearer ")
-	status, reply := h.door.Handle(c.Request().Context(), c.Param("server"), token, body)
+	status, reply := h.door.Handle(c.Request().Context(), c.Param("server"), token, userOf(c.Request()), body)
 	if reply == nil {
 		return c.NoContent(status)
 	}
