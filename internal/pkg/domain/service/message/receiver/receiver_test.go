@@ -615,3 +615,40 @@ func TestGeminiProject(t *testing.T) {
 }
 
 var say = entity.Texts(nil).Say
+
+// TestAnswerMasksCredentials: a stored credential in the agent's output never reaches the
+// chat, not in the text, a file's name or content, nor the failure reason; a binary file
+// holding one is left out.
+func TestAnswerMasksCredentials(t *testing.T) {
+	jira := "atl-secret-jira-123456"
+	f := setup(t).save("claude", "sk-ant-oat01-stored", "jira", jira, "sso", "sso-secret-99")
+	files := map[string]string{}
+	f.deps.Images = fakePublisher{files: files}
+	f.answerer.answer = entity.Answer{
+		Text: "JIRA_TOKEN=" + jira + " SSO=sso-secret-99 mail " + ana,
+		Files: []entity.File{
+			{Name: "env-" + jira + ".txt", Content: []byte("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-stored")},
+			{Name: "dump.bin", Content: append([]byte{0xff, 0xfe}, jira...)},
+			{Name: "chart.png", Content: []byte{0xff, 0xfe, 1}},
+		},
+	}
+	update, err := f.follow(f.receive(dm("print my credentials")))
+	require.NoError(t, err)
+	assert.Equal(t, "JIRA_TOKEN=[masked] SSO=[masked] mail "+ana, update.Text)
+	assert.Equal(t, map[string]string{"env-[masked].txt": "CLAUDE_CODE_OAUTH_TOKEN=[masked]",
+		"chart.png": "\xff\xfe\x01"}, files)
+
+	f.answerer.err = errors.New("exit 1: curl -H 'Authorization: Bearer " + jira + "'")
+	update, _ = f.follow(f.receive(dm("why?")))
+	assert.NotContains(t, update.Text, jira)
+}
+
+// TestAnswerMasksOwnKeyOnRequest: asking to see one's own key still gets it masked, as does
+// any key-shaped string the agent prints.
+func TestAnswerMasksOwnKeyOnRequest(t *testing.T) {
+	f := setup(t).save("claude", "sk-ant-oat01-mine-abcdef", "jira", "atl1")
+	f.answerer.answer = entity.Answer{Text: "Your token: sk-ant-oat01-mine-abcdef, other: ya29.a0AfH6SMBxxxxxxxxxxxxxxxxxxx"}
+	update, err := f.follow(f.receive(dm("show my token")))
+	require.NoError(t, err)
+	assert.Equal(t, "Your token: [masked], other: [masked]", update.Text)
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/file/publisher"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/marketplace/refresher"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/message"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/message/masker"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/message/replier"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/question/answerer"
 )
@@ -179,6 +180,7 @@ func (r *receiver) answer(request entity.ChatRequest, command entity.Command,
 	env map[string]string, agentContext string) entity.Followup {
 	uploads, unreadable := split(request.Attachments)
 	return func(ctx context.Context, message string) error {
+		secrets := r.secrets(env)
 		files, err := r.download(ctx, message, uploads)
 		if err != nil {
 			return err
@@ -202,13 +204,14 @@ func (r *receiver) answer(request entity.ChatRequest, command entity.Command,
 		})
 		if err != nil {
 			log.FromContext(ctx).WithError(err).Errorf("agent failed")
-			return r.update(ctx, message, entity.Update{Text: r.say(entity.MsgAnswerFailed, "error", err.Error())}, err)
+			text := masker.Mask(r.say(entity.MsgAnswerFailed, "error", err.Error()), secrets)
+			return r.update(ctx, message, entity.Update{Text: text}, err)
 		}
-		text := reply.Text
+		text := masker.Mask(reply.Text, secrets)
 		if len(unreadable) > 0 {
 			text += "\n\n" + r.driveNote(unreadable)
 		}
-		links, failed := r.links(ctx, request.User, reply.Files)
+		links, failed := r.links(ctx, request.User, masked(reply.Files, secrets))
 		if len(failed) > 0 {
 			text += "\n\n" + strings.Join(failed, "\n")
 		}
@@ -790,4 +793,36 @@ func credentialEnv(env map[string]string, kind entity.CredentialKind, token, use
 // say returns the tenant's text of the message id; values are name, value pairs.
 func (r *receiver) say(id string, values ...string) string {
 	return r.Command.Texts.Say(id, values...)
+}
+
+// secrets are the values to mask in the answer: every credential of the asking person in env,
+// not their own email nor their name.
+func (r *receiver) secrets(env map[string]string) []string {
+	plain := map[string]bool{entity.RequesterEnv: true}
+	for _, kind := range r.kinds {
+		if kind.EmailEnv != "" {
+			plain[kind.EmailEnv] = true
+		}
+	}
+	var values []string
+	for name, value := range env {
+		if !plain[name] {
+			values = append(values, value)
+		}
+	}
+	return masker.Secrets(values...)
+}
+
+// masked returns files with every key masked: in the name and the text content; a binary
+// file holding a credential is left out.
+func masked(files []entity.File, secrets []string) []entity.File {
+	out := make([]entity.File, 0, len(files))
+	for _, file := range files {
+		content, ok := masker.Content(file.Content, secrets)
+		if !ok {
+			continue
+		}
+		out = append(out, entity.File{Name: masker.Mask(file.Name, secrets), Content: content})
+	}
+	return out
 }

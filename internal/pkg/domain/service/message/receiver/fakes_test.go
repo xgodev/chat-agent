@@ -141,13 +141,18 @@ func (m fakeMedia) Download(_ context.Context, resource string) ([]byte, error) 
 
 type fakePublisher struct {
 	imageErr, fileErr error
+	// files gets each published file content by name; nil keeps none.
+	files map[string]string
 }
 
 func (p fakePublisher) Image(_ context.Context, user string, _ []byte) (string, error) {
 	return "https://files/" + user + "/image.png", p.imageErr
 }
 
-func (p fakePublisher) File(_ context.Context, user, name string, _ []byte) (string, error) {
+func (p fakePublisher) File(_ context.Context, user, name string, content []byte) (string, error) {
+	if p.files != nil {
+		p.files[name] = string(content)
+	}
 	return "https://files/" + user + "/" + name, p.fileErr
 }
 
