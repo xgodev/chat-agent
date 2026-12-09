@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/session"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/marketplace/plugins"
 )
@@ -43,17 +44,19 @@ type Work struct {
 	// Root is the marketplace folder of this question.
 	Root string
 	// Paths are the folders of the marketplace's plugins.
-	Paths   []string
-	folders []string
-	output  string
-	handoff string
+	Paths      []string
+	folders    []string
+	output     string
+	handoff    string
+	closeProxy func()
 }
 
 // Prepare returns the work of question on the marketplace at root: a NotValid error when the
-// marketplace is unreadable. The files of the question go to a folder the agent user can read
-// (session.AttachmentsEnv); what it makes goes to session.OutputEnv; the question's session, if
-// any, goes through a handoff folder (session.SessionDirEnv).
-func Prepare(root string, question entity.Question) (*Work, error) {
+// marketplace is unreadable. The person's logins go to credentials, which hands the agent only
+// a token of this question, valid until Close. The files of the question go to a folder the
+// agent user can read (session.AttachmentsEnv); what it makes goes to session.OutputEnv; the
+// question's session, if any, goes through a handoff folder (session.SessionDirEnv).
+func Prepare(root string, question entity.Question, credentials *proxy.Proxy) (*Work, error) {
 	paths, err := plugins.Paths(root)
 	if err != nil {
 		return nil, err
@@ -64,6 +67,11 @@ func Prepare(root string, question entity.Question) (*Work, error) {
 	}
 	w.Requester = w.Env[entity.RequesterEnv]
 	delete(w.Env, entity.RequesterEnv)
+	agentEnv, closeProxy := credentials.Open(w.Env)
+	w.closeProxy = closeProxy
+	for key, value := range agentEnv {
+		w.Env[key] = value
+	}
 	instructions := question.Command.Instructions
 	if instructions == "" {
 		instructions = entity.DefaultInstructions
@@ -181,8 +189,9 @@ func readRegular(path string, limit int64) ([]byte, bool) {
 	return content[:n], true
 }
 
-// Close deletes the question's folders.
+// Close deletes the question's folders and makes its proxy token invalid.
 func (w *Work) Close() {
+	w.closeProxy()
 	for _, folder := range w.folders {
 		_ = os.RemoveAll(folder)
 	}

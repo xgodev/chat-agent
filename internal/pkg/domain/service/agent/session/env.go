@@ -8,13 +8,12 @@
 package session
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 )
 
 // BotPrefixes start the bot's own settings (its tokens among them): the session drops every
@@ -26,8 +25,6 @@ const (
 	// InstructionsFileEnv is the bot's instructions in the downloaded marketplace, copied into
 	// each question's folder as CLAUDE.md or GEMINI.md.
 	InstructionsFileEnv = "CHAT_AGENT_INSTRUCTIONS_FILE"
-	// GCPEnv is the user's Google Cloud credential (application default credentials JSON).
-	GCPEnv = "CHAT_AGENT_GCP_CREDENTIALS"
 	// AttachmentsEnv is the folder, written by the bot, with the files attached to the message.
 	AttachmentsEnv = "CHAT_AGENT_ATTACHMENTS"
 	// SessionDirEnv is the handoff folder of the session's transcript.
@@ -60,18 +57,18 @@ const (
 const Gemini = "gemini"
 
 var kept = map[string]bool{
-	GCPEnv: true, SessionDirEnv: true, SessionIDEnv: true, OutputEnv: true, IAEnv: true,
+	proxy.URLEnv: true, proxy.TokenEnv: true, SessionDirEnv: true, SessionIDEnv: true, OutputEnv: true, IAEnv: true,
 	GeminiLoginEnv: true, InstructionsEnv: true, SkillsEnv: true, GeminiSettingsEnv: true,
 	GeminiProjectEnv: true, InstructionsFileEnv: true, QuestionEnv: true,
 }
 
-// gkePlugin is the kubectl credential plugin that needs a flag to read a credential file.
-const gkePlugin = "gke-gcloud-auth-plugin"
-
-var gitLogins = [][3]string{
-	{"https://gitlab.com", "oauth2", "GITLAB_TOKEN"},
-	{"https://bitbucket.org", "x-bitbucket-api-token-auth", "BITBUCKET_TOKEN"},
-}
+// Programs the session puts first in PATH for Google Cloud.
+const (
+	// gkePlugin is kubectl's credential plugin of GKE clusters.
+	gkePlugin = "gke-gcloud-auth-plugin"
+	// gcloud is the Google Cloud CLI.
+	gcloud = "gcloud"
+)
 
 // AgentEnv returns env without the bot's own settings, which the bot process passes down; only
 // the question's settings stay.
@@ -95,57 +92,53 @@ func bot(key string) bool {
 	return false
 }
 
-// questionEnv returns, through f, the env of one question: the user's tokens, with gcloud, kubectl and git set up
-// to use them.
+// questionEnv returns, through f, the env of one question: with a credential proxy for Google
+// Cloud (proxy.URLEnv), gcloud and kubectl set up to ask it for the person's access token.
 //
-// The GCP credential goes to a file in secrets, with a gcloud config and a kubeconfig of their
-// own, so no question sees another user's login nor the pod's account. The GKE plugin only reads
-// that file with --use_application_default_credentials, so a wrapper that adds the flag comes
-// first in PATH. Git gets a credential helper per host that answers with the user's token.
+// The person's logins never reach this user: the bot keeps them and hands only a token of the
+// question; git comes set up by the bot. gcloud and kubectl get a config and a kubeconfig of the
+// question's own, so no question sees another user's login nor the pod's account.
 func questionEnv(f *files, env map[string]string, secrets string) map[string]string {
 	result := make(map[string]string, len(env))
 	for key, value := range env {
 		result[key] = value
 	}
-	if credentials, ok := result[GCPEnv]; ok {
-		delete(result, GCPEnv)
-		for key, value := range gcpEnv(f, credentials, secrets, result["PATH"]) {
+	url, token := take(result, proxy.URLEnv), take(result, proxy.TokenEnv)
+	if url != "" {
+		for key, value := range gcpEnv(f, url, token, secrets, result["PATH"]) {
 			result[key] = value
 		}
-	}
-	count := 0
-	for _, login := range gitLogins {
-		if _, ok := result[login[2]]; !ok {
-			continue
-		}
-		result["GIT_CONFIG_KEY_"+strconv.Itoa(count)] = "credential." + login[0] + ".helper"
-		result["GIT_CONFIG_VALUE_"+strconv.Itoa(count)] = fmt.Sprintf(
-			`!f() { test "$1" = get && printf 'username=%s\npassword=%%s\n' "$%s"; }; f`, login[1], login[2])
-		count++
-	}
-	if count > 0 {
-		result["GIT_CONFIG_COUNT"] = strconv.Itoa(count)
-		result["GIT_TERMINAL_PROMPT"] = "0"
 	}
 	return result
 }
 
-func gcpEnv(f *files, credentials, secrets, path string) map[string]string {
-	adc := filepath.Join(secrets, "application_default_credentials.json")
-	f.write(adc, credentials, 0o600)
-	env := map[string]string{
-		"GOOGLE_APPLICATION_CREDENTIALS":         adc,
-		"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE": adc,
-		"CLOUDSDK_CONFIG":                        filepath.Join(secrets, "gcloud"),
-		"KUBECONFIG":                             filepath.Join(secrets, "kubeconfig"),
+// gcpEnv writes, first in PATH, a gke-gcloud-auth-plugin that answers kubectl with the proxy's
+// ExecCredential and, when gcloud is in path, a gcloud that writes a fresh access token to its
+// access token file before each run.
+func gcpEnv(f *files, url, token, secrets, path string) map[string]string {
+	bin := filepath.Join(secrets, "bin")
+	access := filepath.Join(secrets, "access_token")
+	fetch := func(endpoint string) string {
+		return "curl -fsS -H " + quote("Authorization: Bearer "+token) + " " + quote(url+endpoint)
 	}
-	if plugin := which(gkePlugin, os.Getenv("PATH")); plugin != "" {
-		bin := filepath.Join(secrets, "bin")
-		f.mkdir(bin, 0o755)
-		f.write(filepath.Join(bin, gkePlugin), fmt.Sprintf("#!/bin/sh\nexec %q --use_application_default_credentials \"$@\"\n", plugin), 0o755)
-		env["PATH"] = bin + string(os.PathListSeparator) + path
+	f.mkdir(bin, 0o755)
+	f.write(filepath.Join(bin, gkePlugin), "#!/bin/sh\nexec "+fetch(proxy.GCPKubernetesPath)+"\n", 0o755)
+	env := map[string]string{
+		"CLOUDSDK_CONFIG": filepath.Join(secrets, "gcloud"),
+		"KUBECONFIG":      filepath.Join(secrets, "kubeconfig"),
+		"PATH":            bin + string(os.PathListSeparator) + path,
+	}
+	if real := which(gcloud, path); real != "" {
+		f.write(filepath.Join(bin, gcloud), "#!/bin/sh\n"+fetch(proxy.GCPTokenPath)+" -o "+quote(access)+
+			" || exit 1\nexec "+quote(real)+" \"$@\"\n", 0o755)
+		env["CLOUDSDK_AUTH_ACCESS_TOKEN_FILE"] = access
 	}
 	return env
+}
+
+// quote returns s as one shell word.
+func quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // which returns the executable name in the folders of path, empty when none.

@@ -12,8 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/session"
 )
+
+// bot is the credential proxy of the tests.
+var bot = proxy.New("http://bot/credentials", nil, time.Now, proxy.Hosts...)
 
 // market makes a marketplace with one plugin that mentions a site.
 func market(t *testing.T) string {
@@ -34,12 +38,19 @@ func market(t *testing.T) string {
 func TestPrepare(t *testing.T) {
 	root := market(t)
 	w, err := Prepare(root, entity.Question{
-		Env:   map[string]string{entity.RequesterEnv: "ann@example.com", "TOKEN": "x"},
+		Env:   map[string]string{entity.RequesterEnv: "ann@example.com", "TOKEN": "x", "GITLAB_TOKEN": "g", proxy.GCPEnv: "{}"},
 		Files: []entity.File{{Name: "../a.txt", Content: []byte("a")}},
-	})
+	}, bot)
 	require.NoError(t, err)
 	assert.Equal(t, "ann@example.com", w.Requester)
 	assert.Equal(t, "x", w.Env["TOKEN"])
+	assert.NotContains(t, w.Env, "GITLAB_TOKEN")
+	assert.NotContains(t, w.Env, proxy.GCPEnv)
+	assert.Equal(t, "2", w.Env["GIT_CONFIG_COUNT"])
+	assert.Equal(t, "http://bot/credentials", w.Env[proxy.URLEnv])
+	token := w.Env[proxy.TokenEnv]
+	_, err = bot.Git(token, "gitlab")
+	require.NoError(t, err)
 	assert.NotContains(t, w.Env, entity.RequesterEnv)
 	assert.Equal(t, filepath.Join(root, entity.DefaultInstructions), w.Env[session.InstructionsFileEnv])
 	assert.Len(t, w.Paths, 1)
@@ -52,8 +63,10 @@ func TestPrepare(t *testing.T) {
 	assert.Nil(t, w.Outgoing())
 	w.Close()
 	assert.NoDirExists(t, w.Env[session.OutputEnv])
+	_, err = bot.Git(token, "gitlab")
+	assert.Error(t, err)
 
-	w, err = Prepare(root, entity.Question{Command: entity.Command{Instructions: "mine.md"}})
+	w, err = Prepare(root, entity.Question{Command: entity.Command{Instructions: "mine.md"}}, bot)
 	require.NoError(t, err)
 	defer w.Close()
 	assert.Equal(t, filepath.Join(root, "mine.md"), w.Env[session.InstructionsFileEnv])
@@ -61,21 +74,21 @@ func TestPrepare(t *testing.T) {
 }
 
 func TestPrepareFailures(t *testing.T) {
-	_, err := Prepare(t.TempDir(), entity.Question{})
+	_, err := Prepare(t.TempDir(), entity.Question{}, bot)
 	assert.ErrorContains(t, err, "invalid marketplace")
 
 	root := market(t)
-	_, err = Prepare(root, entity.Question{Files: []entity.File{{Name: ""}}})
+	_, err = Prepare(root, entity.Question{Files: []entity.File{{Name: ""}}}, bot)
 	assert.Error(t, err)
 
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
-	_, err = Prepare(root, entity.Question{})
+	_, err = Prepare(root, entity.Question{}, bot)
 	assert.Error(t, err)
 }
 
 func TestHandoff(t *testing.T) {
 	root := market(t)
-	w, err := Prepare(root, entity.Question{Session: &entity.Session{ID: "s1", Transcript: []byte("old")}})
+	w, err := Prepare(root, entity.Question{Session: &entity.Session{ID: "s1", Transcript: []byte("old")}}, bot)
 	require.NoError(t, err)
 	defer w.Close()
 	folder := w.Env[session.SessionDirEnv]
@@ -87,7 +100,7 @@ func TestHandoff(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(folder, session.Outgoing), []byte("new"), 0o600))
 	assert.Equal(t, "new", string(w.Outgoing()))
 
-	fresh, err := Prepare(root, entity.Question{Session: &entity.Session{ID: "s2"}})
+	fresh, err := Prepare(root, entity.Question{Session: &entity.Session{ID: "s2"}}, bot)
 	require.NoError(t, err)
 	defer fresh.Close()
 	assert.NoFileExists(t, filepath.Join(fresh.Env[session.SessionDirEnv], session.Incoming))
@@ -97,7 +110,7 @@ func TestHandoff(t *testing.T) {
 }
 
 func TestProduced(t *testing.T) {
-	w, err := Prepare(market(t), entity.Question{})
+	w, err := Prepare(market(t), entity.Question{}, bot)
 	require.NoError(t, err)
 	defer w.Close()
 	output := w.Env[session.OutputEnv]

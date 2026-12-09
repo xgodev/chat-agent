@@ -60,6 +60,7 @@ spec:
             - {name: INTERNAL_PKG_DOMAIN_REPOSITORY_WEB_IMPLEMENTATION, value: {{ .Values.adapters.web | quote }}}
             {{- end }}
             - {name: INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL, value: {{ printf "http://127.0.0.1:%v/mcp" .Values.chat.port | quote }}}
+            - {name: INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_URL, value: {{ printf "http://127.0.0.1:%v/credentials" .Values.chat.port | quote }}}
             - {name: INTERNAL_PKG_DOMAIN_REPOSITORY_CREDENTIAL_IMPLEMENTATION, value: {{ .Values.tokenStore.type | quote }}}
             {{- if and $kubernetesStore .Values.tokenStore.namespace }}
             - {name: INTERNAL_PKG_DATASTORE_CREDENTIAL_KUBERNETES_NAMESPACE, value: {{ .Values.tokenStore.namespace | quote }}}

@@ -14,6 +14,7 @@ import (
 	contextfx "github.com/xgodev/boost/fx/modules/core/context"
 	gen_api_8ce192b2 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent-web/rest/handler/api"
 	gen_avatar_840858bf "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/avatar"
+	gen_credentials_d80bb200 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/credentials"
 	gen_mcp_13f5b1af "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/mcp"
 	gen_oauth_7b7892d3 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/oauth"
 	gen_webhook_ecdb2844 "github.com/xgodev/chat-agent/gen/internal/app/chat-agent/rest/handler/webhook"
@@ -21,6 +22,7 @@ import (
 	src_api_8ce192b2 "github.com/xgodev/chat-agent/internal/app/chat-agent-web/rest/handler/api"
 	src_page_327e1797 "github.com/xgodev/chat-agent/internal/app/chat-agent-web/rest/handler/page"
 	src_avatar_840858bf "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/avatar"
+	src_credentials_d80bb200 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/credentials"
 	src_health_da6f74eb "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/health"
 	src_mcp_13f5b1af "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/mcp"
 	src_oauth_7b7892d3 "github.com/xgodev/chat-agent/internal/app/chat-agent/rest/handler/oauth"
@@ -59,12 +61,13 @@ func WebModule() fx.Option {
 			),
 			gen_api_8ce192b2.NewModule(),
 			gen_avatar_840858bf.NewModule(),
+			gen_credentials_d80bb200.NewModule(),
 			gen_mcp_13f5b1af.NewModule(),
 			gen_oauth_7b7892d3.NewModule(),
 			gen_webhook_ecdb2844.NewModule(),
 			gen_web_ef50e83d.PluginsModule(),
 			fx.Invoke(fx.Annotate(
-				func(srv *boostecho.Server, h0 *src_api_8ce192b2.Handler, h1 *src_avatar_840858bf.Handler, h2 *src_mcp_13f5b1af.Handler, h3 *src_oauth_7b7892d3.Handler, h4 *src_webhook_ecdb2844.Handler) error {
+				func(srv *boostecho.Server, h0 *src_api_8ce192b2.Handler, h1 *src_avatar_840858bf.Handler, h2 *src_credentials_d80bb200.Handler, h3 *src_mcp_13f5b1af.Handler, h4 *src_oauth_7b7892d3.Handler, h5 *src_webhook_ecdb2844.Handler) error {
 					srv.Add("GET", "/", src_page_327e1797.Index)
 					srv.Add("GET", "/api/conversations", h0.Conversations)
 					srv.Add("POST", "/api/conversations", h0.Create)
@@ -75,11 +78,15 @@ func WebModule() fx.Option {
 					srv.Add("POST", "/api/messages", h0.Post)
 					srv.Add("POST", "/api/uploads", h0.Upload)
 					srv.Add("GET", "/bot.png", h1.Avatar)
+					srv.Add("GET", "/credentials/gcp/kubernetes", h2.Kubernetes)
+					srv.Add("GET", "/credentials/gcp/token", h2.Token)
+					srv.Add("GET", "/credentials/git/:host/*", h2.Git)
+					srv.Add("POST", "/credentials/git/:host/*", h2.Git)
 					srv.Add("GET", "/healthz", src_health_da6f74eb.Healthz)
-					srv.Add("POST", "/mcp/:server", h2.Serve)
-					srv.Add("GET", "/oauth/callback", h3.Callback)
+					srv.Add("POST", "/mcp/:server", h3.Serve)
+					srv.Add("GET", "/oauth/callback", h4.Callback)
 					srv.Add("GET", "/static/web/:file", src_page_327e1797.Static)
-					srv.Add("POST", "/webhook", h4.Send)
+					srv.Add("POST", "/webhook", h5.Send)
 					if err := boostwebsocket.Handle(srv, "/api/events", h0.Events); err != nil {
 						return err
 					}

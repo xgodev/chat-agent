@@ -14,6 +14,7 @@ import (
 	"github.com/xgodev/chat-agent/internal/pkg/client/question/answerer/agent"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/model/entity"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/mcp"
+	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/proxy"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/agent/session"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/marketplace/plugins"
 	"github.com/xgodev/chat-agent/internal/pkg/domain/service/question/answerer"
@@ -34,6 +35,8 @@ type Deps struct {
 	Browser string
 	// Door serves the bot's MCP servers, nil for none.
 	Door *mcp.Door
+	// Proxy keeps the person's logins in the bot.
+	Proxy *proxy.Proxy
 	// Run runs the CLI (agent.Run).
 	Run agent.Runner
 }
@@ -77,7 +80,7 @@ type result struct {
 // project ones (the bot's CLAUDE.md) are loaded, and only the command's tools exist. Without a
 // session the CLI saves no transcript; with one, the transcript goes through a handoff folder.
 func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Answer, error) {
-	work, err := agent.Prepare(s.deps.Root(), question)
+	work, err := agent.Prepare(s.deps.Root(), question, s.deps.Proxy)
 	if err != nil {
 		return entity.Answer{}, err
 	}

@@ -328,6 +328,9 @@ func TestPubSubModeHasNoService(t *testing.T) {
 	if env(d)["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL"] != "http://127.0.0.1:8080/mcp" {
 		t.Error("the MCP servers URL does not follow chat.port")
 	}
+	if env(d)["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_URL"] != "http://127.0.0.1:8080/credentials" {
+		t.Error("the credential proxy URL does not follow chat.port")
+	}
 }
 
 func TestAnUnknownModeRefusesToRender(t *testing.T) {
@@ -367,6 +370,7 @@ func TestWebModeRunsTheWebAppWithAServiceAndWebAdapters(t *testing.T) {
 	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_MESSAGE_REPLIER_IMPLEMENTATION"], `"web"`)
 	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_ATTACHMENT_DOWNLOADER_IMPLEMENTATION"], `"web"`)
 	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_MCP_SERVERS_URL"], `"http://127.0.0.1:9000/mcp"`)
+	same(t, e["INTERNAL_PKG_DOMAIN_SERVICE_AGENT_PROXY_URL"], `"http://127.0.0.1:9000/credentials"`)
 }
 
 func TestOnlyWebModeGetsTheWebSettings(t *testing.T) {
