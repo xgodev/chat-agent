@@ -26,7 +26,7 @@ func TestChain(t *testing.T) {
 func TestChainAgent(t *testing.T) {
 	root := t.TempDir()
 	loaded := &refresher.Loaded{Root: func() string { return root }}
-	service := New(&Options{MaxConcurrent: 1, QuestionTimeout: time.Second}, &agent.Options{Program: "agent-session"}, nil, proxy.New("http://bot", nil, time.Now), loaded)
+	service := New(&Options{MaxConcurrent: 1, QuestionTimeout: time.Second}, &agent.Options{Program: "agent-session"}, nil, proxy.New(proxy.Config{URL: "http://bot"}), loaded)
 	for _, ia := range []string{"claude", "gemini"} {
 		_, err := service.Ask(context.Background(), entity.Question{Command: entity.Command{IA: ia, Model: "m"}, Text: "hi"})
 		assert.ErrorContains(t, err, "invalid marketplace")

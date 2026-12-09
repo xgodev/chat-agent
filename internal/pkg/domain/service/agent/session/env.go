@@ -57,18 +57,20 @@ const (
 const Gemini = "gemini"
 
 var kept = map[string]bool{
-	proxy.URLEnv: true, proxy.TokenEnv: true, SessionDirEnv: true, SessionIDEnv: true, OutputEnv: true, IAEnv: true,
+	proxy.URLEnv: true, proxy.TokenEnv: true, proxy.CAEnv: true, proxy.GCPEnv: true, SessionDirEnv: true, SessionIDEnv: true, OutputEnv: true, IAEnv: true,
 	GeminiLoginEnv: true, InstructionsEnv: true, SkillsEnv: true, GeminiSettingsEnv: true,
 	GeminiProjectEnv: true, InstructionsFileEnv: true, QuestionEnv: true,
 }
 
-// Programs the session puts first in PATH for Google Cloud.
-const (
-	// gkePlugin is kubectl's credential plugin of GKE clusters.
-	gkePlugin = "gke-gcloud-auth-plugin"
-	// gcloud is the Google Cloud CLI.
-	gcloud = "gcloud"
-)
+// gcloud is the Google Cloud CLI, which the session wraps.
+const gcloud = "gcloud"
+
+// KubeconfigCommand is the first argument that has agent-session rewrite the question's
+// kubeconfig instead of running a CLI: the gcloud wrapper runs it after each gcloud.
+const KubeconfigCommand = "--chat-agent-kubeconfig"
+
+// Bundles are where the system's certificate authorities may be, the first found is used.
+var Bundles = []string{"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"}
 
 // AgentEnv returns env without the bot's own settings, which the bot process passes down; only
 // the question's settings stay.
@@ -92,46 +94,71 @@ func bot(key string) bool {
 	return false
 }
 
-// questionEnv returns, through f, the env of one question: with a credential proxy for Google
-// Cloud (proxy.URLEnv), gcloud and kubectl set up to ask it for the person's access token.
+// questionEnv returns, through f, the env of one question, which self (this program) runs.
 //
-// The person's logins never reach this user: the bot keeps them and hands only a token of the
-// question; git comes set up by the bot. gcloud and kubectl get a config and a kubeconfig of the
-// question's own, so no question sees another user's login nor the pod's account.
-func questionEnv(f *files, env map[string]string, secrets string) map[string]string {
+// The person's credentials never reach this user: the bot hands only stand-ins and the
+// settings that send the agent's HTTPS through its egress proxy (proxy.CAEnv, the authority
+// to trust), git through its git paths and, with a Google Cloud login (proxy.GCPEnv), gcloud
+// with the stand-in of an access token and kubectl to GKE clusters through the bot. gcloud and
+// kubectl get a config and a kubeconfig of the question's own, so no question sees another
+// user's login nor the pod's account.
+func questionEnv(f *files, env map[string]string, secrets, self string) map[string]string {
 	result := make(map[string]string, len(env))
 	for key, value := range env {
 		result[key] = value
 	}
+	if ca := take(result, proxy.CAEnv); ca != "" {
+		for key, value := range caEnv(f, ca, secrets) {
+			result[key] = value
+		}
+	}
 	url, token := take(result, proxy.URLEnv), take(result, proxy.TokenEnv)
-	if url != "" {
-		for key, value := range gcpEnv(f, url, token, secrets, result["PATH"]) {
+	if access := take(result, proxy.GCPEnv); access != "" {
+		for key, value := range gcpEnv(f, access, url, token, secrets, self, result["PATH"]) {
 			result[key] = value
 		}
 	}
 	return result
 }
 
-// gcpEnv writes, first in PATH, a gke-gcloud-auth-plugin that answers kubectl with the proxy's
-// ExecCredential and, when gcloud is in path, a gcloud that writes a fresh access token to its
-// access token file before each run.
-func gcpEnv(f *files, url, token, secrets, path string) map[string]string {
-	bin := filepath.Join(secrets, "bin")
-	access := filepath.Join(secrets, "access_token")
-	fetch := func(endpoint string) string {
-		return "curl -fsS -H " + quote("Authorization: Bearer "+token) + " " + quote(url+endpoint)
+// caEnv writes the egress proxy's authority and a bundle of it with the system's, and returns
+// the settings that have Node, Python, curl and gcloud trust them.
+func caEnv(f *files, ca, secrets string) map[string]string {
+	own, bundle := filepath.Join(secrets, "ca.pem"), filepath.Join(secrets, "ca-bundle.pem")
+	f.write(own, ca, 0o644)
+	system := ""
+	for _, path := range Bundles {
+		if content, err := os.ReadFile(path); err == nil {
+			system = string(content)
+			break
+		}
 	}
+	f.write(bundle, system+"\n"+ca, 0o644)
+	return map[string]string{
+		"NODE_EXTRA_CA_CERTS": own, "SSL_CERT_FILE": bundle, "REQUESTS_CA_BUNDLE": bundle,
+		"CURL_CA_BUNDLE": bundle, "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": bundle,
+	}
+}
+
+// gcpEnv writes the stand-in of an access token where gcloud reads it and, when gcloud is in
+// path, a gcloud first in PATH that, after each run, points the GKE clusters of the kubeconfig
+// at the bot.
+func gcpEnv(f *files, access, url, token, secrets, self, path string) map[string]string {
+	bin := filepath.Join(secrets, "bin")
+	file := filepath.Join(secrets, "access_token")
+	kubeconfig := filepath.Join(secrets, "kubeconfig")
 	f.mkdir(bin, 0o755)
-	f.write(filepath.Join(bin, gkePlugin), "#!/bin/sh\nexec "+fetch(proxy.GCPKubernetesPath)+"\n", 0o755)
+	f.write(file, access, 0o600)
 	env := map[string]string{
-		"CLOUDSDK_CONFIG": filepath.Join(secrets, "gcloud"),
-		"KUBECONFIG":      filepath.Join(secrets, "kubeconfig"),
-		"PATH":            bin + string(os.PathListSeparator) + path,
+		"CLOUDSDK_CONFIG":                 filepath.Join(secrets, "gcloud"),
+		"CLOUDSDK_AUTH_ACCESS_TOKEN_FILE": file,
+		"KUBECONFIG":                      kubeconfig,
+		"PATH":                            bin + string(os.PathListSeparator) + path,
 	}
 	if real := which(gcloud, path); real != "" {
-		f.write(filepath.Join(bin, gcloud), "#!/bin/sh\n"+fetch(proxy.GCPTokenPath)+" -o "+quote(access)+
-			" || exit 1\nexec "+quote(real)+" \"$@\"\n", 0o755)
-		env["CLOUDSDK_AUTH_ACCESS_TOKEN_FILE"] = access
+		f.write(filepath.Join(bin, gcloud), "#!/bin/sh\n"+quote(real)+" \"$@\"\ncode=$?\n"+
+			quote(self)+" "+KubeconfigCommand+" "+quote(kubeconfig)+" "+quote(url)+" "+quote(token)+
+			"\nexit $code\n", 0o755)
 	}
 	return env
 }

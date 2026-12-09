@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,7 +69,7 @@ func ask(t *testing.T, c *cli, deps Deps, question entity.Question) (entity.Answ
 		root := market(t, plugin)
 		deps.Root = func() string { return root }
 	}
-	deps.Proxy = proxy.New("http://bot/credentials", nil, time.Now)
+	deps.Proxy = proxy.New(proxy.Config{URL: "http://bot/credentials"})
 	deps.CLI, deps.Run = "agent-session", c.run
 	return New(deps).Ask(context.Background(), question)
 }
@@ -117,8 +116,9 @@ func TestAsk(t *testing.T) {
 		MCPServers map[string]map[string]any `json:"mcpServers"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(flag("--mcp-config")), &config))
-	assert.Equal(t, map[string]any{"type": "http", "url": "https://jira/mcp", "headers": map[string]any{"Authorization": "Bearer j"}},
-		config.MCPServers["jira"])
+	jira := config.MCPServers["jira"]
+	assert.Equal(t, "https://jira/mcp", jira["url"])
+	assert.Regexp(t, "^Bearer chatagent", jira["headers"].(map[string]any)["Authorization"], "the agent gets a stand-in")
 	assert.Equal(t, "http://door/mcp/chat", config.MCPServers["chat"]["url"])
 	assert.Equal(t, []any{"--allowed-origins", "https://tenant.example.com;https://wiki.example.org"}, config.MCPServers["browser"]["args"])
 	assert.Equal(t, "saved: jira\n\nwhy?", c.env[session.QuestionEnv])

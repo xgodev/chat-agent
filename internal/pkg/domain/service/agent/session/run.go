@@ -62,6 +62,8 @@ type Process struct {
 	Stdout io.Writer
 	// Stderr is where the CLI writes its errors.
 	Stderr io.Writer
+	// Self is this program, which the gcloud wrapper runs to rewrite the kubeconfig.
+	Self string
 }
 
 // Run runs the CLI with args in an empty folder of its own and returns its exit code.
@@ -102,7 +104,7 @@ func (p Process) run(args []string, env map[string]string) (int, error) {
 	if attachments := env[AttachmentsEnv]; attachments != "" {
 		f.copyDir(attachments, filepath.Join(workdir, entity.FilesFolder))
 	}
-	full := questionEnv(f, userEnv, secrets)
+	full := questionEnv(f, userEnv, secrets, p.Self)
 	program, project, saved := p.CLI, "", ""
 	if gemini {
 		project = geminiSetup(f, full, workdir, secrets, text)

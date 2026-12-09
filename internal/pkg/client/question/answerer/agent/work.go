@@ -52,8 +52,8 @@ type Work struct {
 }
 
 // Prepare returns the work of question on the marketplace at root: a NotValid error when the
-// marketplace is unreadable. The person's logins go to credentials, which hands the agent only
-// a token of this question, valid until Close. The files of the question go to a folder the
+// marketplace is unreadable. The person's credentials go to credentials, which hands the agent
+// only stand-ins and a token of this question, valid until Close. The files of the question go to a folder the
 // agent user can read (session.AttachmentsEnv); what it makes goes to session.OutputEnv; the
 // question's session, if any, goes through a handoff folder (session.SessionDirEnv).
 func Prepare(root string, question entity.Question, credentials *proxy.Proxy) (*Work, error) {
@@ -67,7 +67,7 @@ func Prepare(root string, question entity.Question, credentials *proxy.Proxy) (*
 	}
 	w.Requester = w.Env[entity.RequesterEnv]
 	delete(w.Env, entity.RequesterEnv)
-	agentEnv, closeProxy := credentials.Open(w.Env)
+	agentEnv, closeProxy := credentials.Open(w.Env, credentials.Secrets(question.Command.Kinds()))
 	w.closeProxy = closeProxy
 	for key, value := range agentEnv {
 		w.Env[key] = value
@@ -205,8 +205,9 @@ type Endpoint struct {
 	Token string
 }
 
-// OAuth returns the MCP server of each oauth kind the user has, by kind name. The tokens are
-// taken out of env, so they reach the agent's MCP client and never its shell.
+// OAuth returns the MCP server of each oauth kind the user has, by kind name, with the stand-in
+// of its token (the bot's egress proxy sends the token to the server). The stand-ins are taken
+// out of env, so they reach only the agent's MCP client.
 func OAuth(kinds map[string]entity.CredentialKind, env map[string]string) map[string]Endpoint {
 	servers := map[string]Endpoint{}
 	for name, kind := range kinds {

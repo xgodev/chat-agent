@@ -251,6 +251,14 @@ type CredentialKind struct {
 	OAuth *OAuthServer
 	// Refresh renews a pasted login, nil when it is kept as pasted.
 	Refresh *TokenRefresh
+	// Hosts are the hosts the credential is sent to, through the bot, which swaps the stand-in
+	// the agent gets for the value; one starting with a dot is any host under it. None: the
+	// value never reaches the agent (an oauth kind goes to its MCP server, a Google login to
+	// Google's APIs).
+	Hosts []string
+	// Plain is a value that is no secret (a project id): the agent gets it as it is, and an
+	// answer may show it.
+	Plain bool
 	// Texts are the tenant's texts the guide is written in.
 	Texts Texts
 }
@@ -283,6 +291,9 @@ func (k CredentialKind) Guide(link string) string {
 	return fmt.Sprintf("*%s*\n%s", k.Title, strings.Join(lines, "\n"))
 }
 
+// ClaudeHost is where the Claude login is sent: the Anthropic API.
+const ClaudeHost = "api.anthropic.com"
+
 // GeminiProjectKind is the credential kind of the person's own Google Cloud project, the one
 // their Gemini answers run on (Gemini Code Assist answers a company account only through a
 // project where that person may use it).
@@ -309,6 +320,7 @@ func Builtins(t Texts) map[string]CredentialKind {
 			t.Say(MsgClaudeStep1), t.Say(MsgClaudeStep2), t.Say(MsgClaudeStep3), t.Say(MsgClaudeStep4),
 		},
 		Sample:  "sk-ant-oat",
+		Hosts:   []string{ClaudeHost},
 		Button:  t.Say(MsgClaudeButton),
 		Account: t.Say(MsgClaudeAccount),
 		Texts:   t,
@@ -319,6 +331,7 @@ func Builtins(t Texts) map[string]CredentialKind {
 		Title:  t.Say(MsgProjectTitle),
 		Steps:  []string{t.Say(MsgProjectStep1), t.Say(MsgProjectStep2), t.Say(MsgProjectStep3)},
 		Sample: "my-project-123",
+		Plain:  true,
 		Check:  func(token string) string { return checkProject(t, token) },
 		Texts:  t,
 	}

@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/fx"
 
+	gen_ai_e068d382 "github.com/xgodev/chat-agent/gen/internal/pkg/client/login/ai"
 	src_gcp_79b65e57 "github.com/xgodev/chat-agent/internal/pkg/client/login/gcp"
 )
 
@@ -20,6 +21,7 @@ func ProvideModule() fx.Option {
 
 	ProvideOnce.Do(func() {
 		options = fx.Module("github.com/xgodev/chat-agent/internal/pkg/client/login/gcp.Provide",
+			gen_ai_e068d382.OptionsModule(),
 			OptionsModule(),
 			fx.Provide(src_gcp_79b65e57.Provide),
 		)
