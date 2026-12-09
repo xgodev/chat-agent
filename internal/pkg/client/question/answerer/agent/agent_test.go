@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,19 +164,42 @@ func script(t *testing.T, body string) string {
 
 func TestRun(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "bot")
-	t.Setenv("KEPT", "bot")
+	t.Setenv("INTERNAL_PKG_SECRET", "bot")
+	t.Setenv("LANG", "bot")
+	t.Setenv("TZ", "bot")
 	cli := script(t, `echo "$1"
-echo "key=${ANTHROPIC_API_KEY:-none} kept=$KEPT mine=$MINE"
+echo "key=${ANTHROPIC_API_KEY:-none} secret=${INTERNAL_PKG_SECRET:-none} lang=$LANG tz=$TZ mine=$MINE"
 echo oops >&2
 exit 3
 `)
 	var lines []string
-	code, stderr, err := Run(context.Background(), cli, []string{"arg"}, map[string]string{"MINE": "m", "KEPT": "me"},
+	code, stderr, err := Run(context.Background(), cli, []string{"arg"}, map[string]string{"MINE": "m", "TZ": "me"},
 		func(line string) { lines = append(lines, line) })
 	require.NoError(t, err)
 	assert.Equal(t, 3, code)
 	assert.Equal(t, "oops\n", stderr)
-	assert.Equal(t, []string{"arg", "key=none kept=me mine=m"}, lines)
+	assert.Equal(t, []string{"arg", "key=none secret=none lang=bot tz=me mine=m"}, lines)
+}
+
+// TestRunEnv checks that the CLI gets no var of the bot's env outside the allow-list.
+func TestRunEnv(t *testing.T) {
+	t.Setenv("INTERNAL_PKG_CLIENT_MARKETPLACE_TOKEN", "secret")
+	t.Setenv("BOOST_FACTORY_ECHO_PORT", "8080")
+	t.Setenv("OTHER_SECRET", "secret")
+	cli := script(t, "env\n")
+	var lines []string
+	_, _, err := Run(context.Background(), cli, nil, map[string]string{"MINE": "m"},
+		func(line string) { lines = append(lines, line) })
+	require.NoError(t, err)
+	for _, line := range lines {
+		key, _, _ := strings.Cut(line, "=")
+		// the shell itself sets PWD, SHLVL and _.
+		if key == "MINE" || key == "PWD" || key == "SHLVL" || key == "_" {
+			continue
+		}
+		assert.True(t, allowed[key], "unexpected var %s", key)
+	}
+	assert.Contains(t, lines, "MINE=m")
 }
 
 func TestRunMissing(t *testing.T) {
