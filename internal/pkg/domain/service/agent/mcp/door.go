@@ -1,8 +1,9 @@
 // Package mcp is the bot's own MCP servers (chat, docs, learn) over HTTP, for the agent's CLI,
 // which runs in another process as another user.
 //
-// Each question gets a random token that carries the asking user's email; the CLI sends it as
-// Authorization: Bearer <token>. The token exists only while its question runs, so a tool signs
+// Each question gets a random token that carries the asking user's email and the uid the
+// question runs as; the CLI sends it as Authorization: Bearer <token>, and it works only from
+// that uid. The token exists only while its question runs, so a tool signs
 // with the right email and the bot's own secrets stay in the bot.
 package mcp
 
@@ -56,7 +57,13 @@ type Door struct {
 	url     string
 	servers map[string]Server
 	mu      sync.Mutex
-	open    map[string]string
+	open    map[string]opened
+}
+
+// opened is a question the door is open for.
+type opened struct {
+	requester string
+	user      int
 }
 
 // New returns the door at url (http://127.0.0.1:<port>/mcp) for servers.
@@ -65,17 +72,17 @@ func New(url string, servers ...Server) *Door {
 	for _, server := range servers {
 		byName[server.Name] = server
 	}
-	return &Door{url: url, servers: byName, open: map[string]string{}}
+	return &Door{url: url, servers: byName, open: map[string]opened{}}
 }
 
-// Open returns the endpoint of every server for one question of requester; closing it makes
-// the token invalid.
-func (d *Door) Open(requester string) (map[string]Endpoint, func()) {
+// Open returns the endpoint of every server for one question of requester, run as user;
+// closing it makes the token invalid.
+func (d *Door) Open(requester string, user int) (map[string]Endpoint, func()) {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	d.mu.Lock()
-	d.open[token] = requester
+	d.open[token] = opened{requester: requester, user: user}
 	d.mu.Unlock()
 	endpoints := make(map[string]Endpoint, len(d.servers))
 	for name := range d.servers {
@@ -107,13 +114,13 @@ type rpcError struct {
 // defaultVersion is the MCP version answered when the client names none.
 const defaultVersion = "2025-06-18"
 
-// Handle answers one JSON-RPC message (stateless, JSON responses) for server with token; it
-// returns the HTTP status and the body (nil: none).
-func (d *Door) Handle(ctx context.Context, server, token string, body []byte) (int, any) {
+// Handle answers one JSON-RPC message (stateless, JSON responses) for server with token, sent
+// by user (a token of another user's question is refused); it returns the HTTP status and the body (nil: none).
+func (d *Door) Handle(ctx context.Context, server, token string, user int, body []byte) (int, any) {
 	d.mu.Lock()
-	requester, ok := d.open[token]
+	question, ok := d.open[token]
 	d.mu.Unlock()
-	if !ok {
+	if !ok || question.user != user {
 		return http.StatusUnauthorized, map[string]string{"detail": "invalid token"}
 	}
 	tools, ok := d.servers[server]
@@ -149,7 +156,7 @@ func (d *Door) Handle(ctx context.Context, server, token string, body []byte) (i
 	case "tools/call":
 		for _, tool := range tools.Tools {
 			if tool.Name == call.Params.Name {
-				result := tool.Call(ctx, requester, call.Params.Arguments)
+				result := tool.Call(ctx, question.requester, call.Params.Arguments)
 				return http.StatusOK, reply(call.ID, map[string]any{
 					"content": []map[string]string{{"type": "text", "text": result.Text}},
 					"isError": result.Error,

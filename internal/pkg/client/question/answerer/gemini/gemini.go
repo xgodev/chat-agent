@@ -93,7 +93,7 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 			"args": []string{"--allowed-origins", s.origins.Allowed(command.AllowedSites, work.Root, work.Paths)}}
 	}
 	if s.deps.Door != nil {
-		endpoints, closeDoor := s.deps.Door.Open(work.Requester)
+		endpoints, closeDoor := s.deps.Door.Open(work.Requester, work.User)
 		defer closeDoor()
 		for name, endpoint := range endpoints {
 			servers[name] = http(endpoint.URL, endpoint.Token)

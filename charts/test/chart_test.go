@@ -186,7 +186,7 @@ func TestTheAgentUserCannotReachTheMetadataServer(t *testing.T) {
 	init := at(d, "spec", "template", "spec", "initContainers", 0)
 	same(t, at(init, "securityContext"), `{"runAsUser":0,"capabilities":{"add":["NET_ADMIN"]}}`)
 	script, _ := at(init, "command", 2).(string)
-	if !strings.Contains(script, "--uid-owner 1001 -d 169.254.0.0/16 -j REJECT") {
+	if !strings.Contains(script, "--uid-owner 1001-1033 -d 169.254.0.0/16 -j REJECT") {
 		t.Errorf("metadata server not blocked: %q", script)
 	}
 	if strings.Contains(script, "KUBERNETES_SERVICE_HOST") {

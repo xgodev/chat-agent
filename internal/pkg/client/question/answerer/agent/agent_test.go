@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,7 @@ func TestPrepare(t *testing.T) {
 	}, bot)
 	require.NoError(t, err)
 	assert.Equal(t, "ann@example.com", w.Requester)
+	assert.Equal(t, strconv.Itoa(w.User), w.Env[UserEnv], "the question runs as a user of its own")
 	assert.Equal(t, "x", w.Env["TOKEN"])
 	assert.NotEqual(t, "g", w.Env["GITLAB_TOKEN"], "the agent gets a stand-in")
 	assert.NotEqual(t, "{}", w.Env[proxy.GCPEnv], "the agent gets a stand-in")
@@ -58,7 +60,7 @@ func TestPrepare(t *testing.T) {
 	assert.Equal(t, bot.CA(), w.Env[proxy.CAEnv])
 	assert.Equal(t, "http://bot/credentials", w.Env[proxy.URLEnv])
 	token := w.Env[proxy.TokenEnv]
-	_, err = bot.Git(token, "gitlab")
+	_, err = bot.Git(token, "gitlab", w.User)
 	require.NoError(t, err)
 	assert.NotContains(t, w.Env, entity.RequesterEnv)
 	assert.Equal(t, filepath.Join(root, entity.DefaultInstructions), w.Env[session.InstructionsFileEnv])
@@ -72,12 +74,16 @@ func TestPrepare(t *testing.T) {
 	assert.Nil(t, w.Outgoing())
 	w.Close()
 	assert.NoDirExists(t, w.Env[session.OutputEnv])
-	_, err = bot.Git(token, "gitlab")
+	_, err = bot.Git(token, "gitlab", w.User)
 	assert.Error(t, err)
 
 	w, err = Prepare(root, entity.Question{Command: entity.Command{Instructions: "mine.md"}}, bot)
 	require.NoError(t, err)
 	defer w.Close()
+	other, err := Prepare(root, entity.Question{}, bot)
+	require.NoError(t, err)
+	defer other.Close()
+	assert.NotEqual(t, w.User, other.User, "two questions never share a user")
 	assert.Equal(t, filepath.Join(root, "mine.md"), w.Env[session.InstructionsFileEnv])
 	assert.NotContains(t, w.Env, session.AttachmentsEnv)
 }

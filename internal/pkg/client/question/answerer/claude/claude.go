@@ -91,7 +91,7 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 		servers[name] = http(endpoint.URL, endpoint.Token)
 	}
 	if s.deps.Door != nil {
-		endpoints, closeDoor := s.deps.Door.Open(work.Requester)
+		endpoints, closeDoor := s.deps.Door.Open(work.Requester, work.User)
 		defer closeDoor()
 		for name, endpoint := range endpoints {
 			servers[name] = http(endpoint.URL, endpoint.Token)
@@ -110,10 +110,13 @@ func (s *service) Ask(ctx context.Context, question entity.Question) (entity.Ans
 		allowed = append(allowed, "mcp__"+name)
 	}
 	config, _ := json.Marshal(map[string]any{"mcpServers": servers})
+	// The agent session hands it to the CLI in a file of the question: a command line is readable
+	// by every user, and the servers carry the question's tokens.
+	work.Env[session.MCPConfigEnv] = string(config)
 	args := []string{"-p", "--output-format", "stream-json", "--verbose",
 		"--system-prompt", command.SystemPrompt, "--tools", strings.Join(command.Tools, ","),
 		"--allowedTools", strings.Join(append(allowed, pluginTools...), ","),
-		"--mcp-config", string(config), "--permission-mode", "dontAsk", "--setting-sources", "user,project",
+		"--permission-mode", "dontAsk", "--setting-sources", "user,project",
 		"--model", command.Model}
 	if command.MaxTurns > 0 {
 		args = append(args, "--max-turns", strconv.Itoa(command.MaxTurns))

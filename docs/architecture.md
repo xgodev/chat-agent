@@ -126,14 +126,30 @@ The Gemini answerer runs the Gemini CLI (version pinned in the image) with
 
 ## Isolation
 
-- Two users: `bot` (uid 1000) holds the pod's cloud identity and the marketplace
-  token; `agent` (uid 1001) runs every question. Only the `bot` group may run the
-  `setpriv` that switches users, and it drops every capability, so the agent never
-  becomes `bot`.
-- The pod's iptables refuses the metadata server to uid 1001, so the agent cannot get
+- Users: `bot` (uid 1000) holds the pod's cloud identity and the marketplace token;
+  `agent` (uid 1001) installs the plugins; each running question runs as a user of its own,
+  `agent1`..`agent32` (uids 1002-1033), taken from a pool and given back when it ends. Only
+  the `bot` group may run the `setpriv` that switches users, and it drops every capability,
+  so the agent never becomes `bot`.
+- The pod's iptables refuses the metadata server to uids 1001-1033, so the agent cannot get
   the pod's token.
-- Each question has its own folder and, for Gemini, its own `HOME`; both are deleted at
-  the end. The browser profile lives in memory.
+- Each question has its own folder, `HOME` and `TMPDIR`, deleted at the end; the plugins and
+  user settings of `agent` are linked into its `HOME`, to be read. The bot makes the
+  question's output, attachments and session folders in `/var/lib/chat-agent/questions/<uid>`
+  (`bot:<uid>`, `0710`): only that question's user enters it. The browser profile lives in
+  memory.
+- Nothing secret goes on a command line, which every user of the pod reads in
+  `/proc/<pid>/cmdline`: the question goes to the CLI's stdin, the MCP config (with its
+  tokens) to a file of the question, the kubeconfig token to the env of `agent-session`.
+- The question's proxy token and stand-ins are bound to its user: the bot finds the uid of
+  each connection to it in `/proc/net/tcp` and `/proc/net/tcp6`, swaps only that user's
+  stand-ins in the egress proxy and refuses (401) a token sent from another uid at
+  `/credentials/git`, `/credentials/gke` and the MCP door. So another question's token, even
+  if leaked, works for nothing.
+- To check in the pod, with two questions running at once, as the first one's user:
+  `cat /proc/<pid of the second>/environ` and `ls /var/lib/chat-agent/questions/<second uid>`
+  must both answer `Permission denied`. The tests cover the token side
+  (`TestEgressSwapsOnlyTheSendersStandIns`, `TestQuestionsApart` and the 401 of each handler).
 - No credential of the person reaches the `agent` user: `env`, `/proc/*/environ` and the
   question's files hold only stand-ins and the question's proxy token, which work only for
   that question's person and hosts and stop working when it ends. Every answer posted to the

@@ -63,7 +63,7 @@ func TestGit(t *testing.T) {
 	credentials := proxy.New(proxy.Config{URL: "http://bot/credentials", Hosts: []proxy.Host{
 		{Name: "git", URL: upstream.URL, User: "oauth2", Env: "GIT_TOKEN"},
 		{Name: "other", URL: upstream.URL, User: "x", Env: "OTHER_TOKEN"}}})
-	env, closer := credentials.Open(map[string]string{"GIT_TOKEN": "secret"}, []proxy.Secret{{Env: "GIT_TOKEN"}})
+	env, closer := credentials.Open(map[string]string{"GIT_TOKEN": "secret"}, []proxy.Secret{{Env: "GIT_TOKEN"}}, ann)
 	defer closer()
 	token := questionToken(env)
 	e := router(credentials)
@@ -87,6 +87,11 @@ func TestGit(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, call(e, http.MethodGet, "/credentials/git/git/x", "nope").Code)
 	assert.Equal(t, http.StatusForbidden, call(e, http.MethodGet, "/credentials/git/other/x", token).Code)
 	assert.Equal(t, http.StatusNotFound, call(e, http.MethodGet, "/credentials/git/github/x", token).Code)
+
+	userOf = func(*http.Request) int { return bob }
+	defer func() { userOf = func(*http.Request) int { return ann } }()
+	assert.Equal(t, http.StatusUnauthorized, call(e, http.MethodPost, "/credentials/git/git/group/repo.git/git-upload-pack", token).Code,
+		"the token sent by another question's user is refused")
 }
 
 // gke is a proxy whose Google login mints access with err and whose clusters are at address.
@@ -99,7 +104,7 @@ func gke(address string, pool *x509.CertPool, err error) (*proxy.Proxy, string, 
 			return proxy.Cluster{URL: address, CA: pool}, nil
 		}})
 	env, closer := credentials.Open(map[string]string{proxy.GCPEnv: "{}"},
-		[]proxy.Secret{{Env: proxy.GCPEnv, Hosts: proxy.GoogleHosts, Mint: proxy.MintGCP}})
+		[]proxy.Secret{{Env: proxy.GCPEnv, Hosts: proxy.GoogleHosts, Mint: proxy.MintGCP}}, ann)
 	return credentials, env[proxy.TokenEnv], closer
 }
 

@@ -39,6 +39,10 @@ cat > $out/stdin
 cp CLAUDE.md $out/claude.md
 ls attachments > $out/attachments
 env > $out/env
+ls $HOME/.claude > $out/home
+echo "$TMPDIR" > $out/tmpdir
+for a; do last=$a; done
+cp "$last" $out/mcp
 key=$(pwd -P | sed 's/[^a-zA-Z0-9]/-/g')
 project=$HOME/.claude/projects/$key
 cp $project/s1.jsonl $out/restored
@@ -53,6 +57,8 @@ func TestClaude(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(attachments, "a.txt"), []byte("a"), 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(attachments, "sub"), 0o755))
 	require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(attachments, "link")))
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude", "plugins"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".claude", "secret"), []byte("x"), 0o600))
 	instructions := filepath.Join(t.TempDir(), "instructions.md")
 	require.NoError(t, os.WriteFile(instructions, []byte("be kind"), 0o600))
 	var stderr bytes.Buffer
@@ -62,9 +68,15 @@ func TestClaude(t *testing.T) {
 		"BOOST_FACTORY_ECHO_PORT": "8080", proxy.URLEnv: "http://127.0.0.1:1/credentials", proxy.TokenEnv: "q", proxy.GCPEnv: "stand-in",
 		SessionDirEnv: handoff, SessionIDEnv: "s1", InstructionsFileEnv: instructions, QuestionEnv: "why?",
 		AttachmentsEnv: attachments,
+		MCPConfigEnv:   `{"mcpServers": {}}`,
 	})
 	assert.Equal(t, 3, code, stderr.String())
-	assert.Equal(t, "-p x\n", read(t, filepath.Join(out, "args")))
+	args := strings.Fields(read(t, filepath.Join(out, "args")))
+	assert.Equal(t, []string{"-p", "x", "--mcp-config"}, args[:3], "the MCP config is a file, never on the command line")
+	assert.Equal(t, `{"mcpServers": {}}`, read(t, filepath.Join(out, "mcp")))
+	assert.Equal(t, "plugins\nprojects\n", read(t, filepath.Join(out, "home")), "a HOME of its own, with the agent's plugins only")
+	assert.NotEqual(t, os.TempDir(), strings.TrimSpace(read(t, filepath.Join(out, "tmpdir"))))
+	assert.NoDirExists(t, strings.TrimSpace(read(t, filepath.Join(out, "tmpdir"))), "the question's TMPDIR goes with it")
 	assert.Equal(t, "why?", read(t, filepath.Join(out, "stdin")))
 	assert.Equal(t, "be kind", read(t, filepath.Join(out, "claude.md")))
 	assert.Equal(t, "a.txt\nsub\n", read(t, filepath.Join(out, "attachments")))
@@ -72,6 +84,7 @@ func TestClaude(t *testing.T) {
 	assert.Equal(t, "new\n", read(t, filepath.Join(handoff, Outgoing)))
 	env := read(t, filepath.Join(out, "env"))
 	assert.NotContains(t, env, "CHAT_AGENT_")
+	assert.NotContains(t, env, "mcpServers")
 	assert.NotContains(t, env, "INTERNAL_PKG_")
 	assert.NotContains(t, env, "BOOST_")
 	assert.NotContains(t, env, "GOOGLE_APPLICATION_CREDENTIALS=")
@@ -139,7 +152,7 @@ func TestClaudeFromPathAndGCP(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\ngcloud a 'b c' > $OUT/gcloud; echo $? > $OUT/code\nenv > $OUT/env\n"), 0o755)) //nolint:gosec // reason: test CLI
 	require.NoError(t, os.WriteFile(filepath.Join(tools, gcloud), []byte("#!/bin/sh\necho \"$@\"\ncat $CLOUDSDK_AUTH_ACCESS_TOKEN_FILE\nexit 4\n"), 0o755))         //nolint:gosec // reason: test gcloud
 	self := filepath.Join(tools, "self")
-	require.NoError(t, os.WriteFile(self, []byte("#!/bin/sh\necho \"$@\" > $OUT/self\n"), 0o755)) //nolint:gosec // reason: test program
+	require.NoError(t, os.WriteFile(self, []byte("#!/bin/sh\necho \"$@\" > $OUT/self\nprintf %s \"$CHAT_AGENT_CREDENTIALS_TOKEN\" > $OUT/token\n"), 0o755)) //nolint:gosec // reason: test program
 	code := Process{Stdout: io.Discard, Stderr: io.Discard, Self: self}.Run(nil, map[string]string{
 		"OUT": out, "PATH": bin + ":" + tools + ":" + os.Getenv("PATH"), "HOME": t.TempDir(),
 		proxy.URLEnv: "http://bot/credentials", proxy.TokenEnv: "it's q", proxy.GCPEnv: "stand-in", proxy.CAEnv: "CA",
@@ -150,7 +163,8 @@ func TestClaudeFromPathAndGCP(t *testing.T) {
 	args := strings.Fields(read(t, filepath.Join(out, "self")))
 	assert.Equal(t, []string{KubeconfigCommand}, args[:1])
 	assert.True(t, strings.HasSuffix(args[1], "kubeconfig"))
-	assert.Equal(t, []string{"http://bot/credentials", "it's", "q"}, args[2:])
+	assert.Equal(t, []string{"http://bot/credentials"}, args[2:])
+	assert.Equal(t, "it's q", read(t, filepath.Join(out, "token")), "the token goes in the env, never on the command line")
 	env := Environ(strings.Split(strings.TrimSpace(read(t, filepath.Join(out, "env"))), "\n"))
 	for _, name := range []string{proxy.URLEnv, proxy.TokenEnv, proxy.GCPEnv, proxy.CAEnv} {
 		assert.NotContains(t, env, name)
@@ -311,4 +325,30 @@ func TestProjectKey(t *testing.T) {
 func TestEnviron(t *testing.T) {
 	assert.Equal(t, map[string]string{"A": "1=2", "B": ""}, Environ([]string{"A=1=2", "B"}))
 	assert.Equal(t, "", which("nothing", ""))
+}
+
+func TestInstallerShares(t *testing.T) {
+	home := t.TempDir()
+	plugins := filepath.Join(home, ".claude", "plugins")
+	require.NoError(t, os.MkdirAll(filepath.Join(plugins, "p"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(plugins, "p", "run.sh"), []byte("x"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(plugins, "p", "skill.md"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".claude", "secret"), []byte("x"), 0o600))
+	require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(plugins, "link")))
+	require.NoError(t, os.Chmod(home, 0o700))
+	assert.Equal(t, 0, Process{CLI: "/usr/bin/true", Stderr: io.Discard}.Run(nil, map[string]string{"HOME": home}))
+	mode := func(path string) os.FileMode {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		return info.Mode().Perm()
+	}
+	assert.Equal(t, os.FileMode(0o710), mode(home))
+	assert.Equal(t, os.FileMode(0o750), mode(filepath.Join(plugins, "p")))
+	assert.Equal(t, os.FileMode(0o750), mode(filepath.Join(plugins, "p", "run.sh")))
+	assert.Equal(t, os.FileMode(0o640), mode(filepath.Join(plugins, "p", "skill.md")))
+	assert.Equal(t, os.FileMode(0o600), mode(filepath.Join(home, ".claude", "secret")), "nothing else of home")
+
+	bare := t.TempDir()
+	assert.Equal(t, 0, Process{CLI: "/usr/bin/true", Stderr: io.Discard}.Run(nil, map[string]string{"HOME": bare}))
+	assert.NoDirExists(t, filepath.Join(bare, ".claude", "plugins"))
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,30 +45,40 @@ type Work struct {
 	// Root is the marketplace folder of this question.
 	Root string
 	// Paths are the folders of the marketplace's plugins.
-	Paths      []string
+	Paths []string
+	// User is the uid the question runs as, its own while it runs (Pool).
+	User       int
+	base       string
 	folders    []string
 	output     string
 	handoff    string
 	closeProxy func()
+	closed     sync.Once
 }
 
 // Prepare returns the work of question on the marketplace at root: a NotValid error when the
-// marketplace is unreadable. The person's credentials go to credentials, which hands the agent
-// only stand-ins and a token of this question, valid until Close. The files of the question go to a folder the
-// agent user can read (session.AttachmentsEnv); what it makes goes to session.OutputEnv; the
-// question's session, if any, goes through a handoff folder (session.SessionDirEnv).
+// marketplace is unreadable or ServiceUnavailable when every agent user is busy. The question
+// runs as a user of its own (UserEnv), taken from Pool until Close. The person's credentials
+// go to credentials, which hands the agent only stand-ins and a token of this question's user,
+// valid until Close. The files of the question go to a folder the agent user can read
+// (session.AttachmentsEnv); what it makes goes to session.OutputEnv; the question's session,
+// if any, goes through a handoff folder (session.SessionDirEnv).
 func Prepare(root string, question entity.Question, credentials *proxy.Proxy) (*Work, error) {
 	paths, err := plugins.Paths(root)
 	if err != nil {
 		return nil, err
 	}
-	w := &Work{Env: make(map[string]string, len(question.Env)+4), Root: root, Paths: paths}
+	user, err := Pool.Take()
+	if err != nil {
+		return nil, err
+	}
+	w := &Work{Env: make(map[string]string, len(question.Env)+5), Root: root, Paths: paths, User: user, base: Pool.Folder(user)}
 	for key, value := range question.Env {
 		w.Env[key] = value
 	}
 	w.Requester = w.Env[entity.RequesterEnv]
 	delete(w.Env, entity.RequesterEnv)
-	agentEnv, closeProxy := credentials.Open(w.Env, credentials.Secrets(question.Command.Kinds()))
+	agentEnv, closeProxy := credentials.Open(w.Env, credentials.Secrets(question.Command.Kinds()), user)
 	w.closeProxy = closeProxy
 	for key, value := range agentEnv {
 		w.Env[key] = value
@@ -76,6 +87,7 @@ func Prepare(root string, question entity.Question, credentials *proxy.Proxy) (*
 	if instructions == "" {
 		instructions = entity.DefaultInstructions
 	}
+	w.Env[UserEnv] = strconv.Itoa(user)
 	w.Env[session.InstructionsFileEnv] = filepath.Join(root, instructions)
 	w.output, err = w.folder("output-", HandoffMode)
 	w.Env[session.OutputEnv] = w.output
@@ -106,7 +118,7 @@ func (w *Work) attach(files []entity.File) error {
 
 // folder makes a folder of the question with mode, deleted by Close.
 func (w *Work) folder(prefix string, mode os.FileMode) (string, error) {
-	folder, err := os.MkdirTemp("", prefix)
+	folder, err := os.MkdirTemp(w.base, prefix)
 	if err != nil {
 		return "", err
 	}
@@ -189,12 +201,15 @@ func readRegular(path string, limit int64) ([]byte, bool) {
 	return content[:n], true
 }
 
-// Close deletes the question's folders and makes its proxy token invalid.
+// Close deletes the question's folders, makes its proxy token invalid and gives its user back.
 func (w *Work) Close() {
-	w.closeProxy()
-	for _, folder := range w.folders {
-		_ = os.RemoveAll(folder)
-	}
+	w.closed.Do(func() {
+		w.closeProxy()
+		for _, folder := range w.folders {
+			_ = os.RemoveAll(folder)
+		}
+		Pool.Give(w.User)
+	})
 }
 
 // Endpoint is a remote MCP server the CLI reaches with a bearer token.
